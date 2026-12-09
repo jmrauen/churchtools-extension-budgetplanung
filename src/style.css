@@ -1689,9 +1689,15 @@ th small {
 }
 .bp-export-option {
     display: inline-flex;
+    flex-direction: row;
     align-items: center;
     gap: 6px;
+    white-space: nowrap;
     cursor: pointer;
+}
+.bp-export-option input {
+    width: auto;
+    margin: 0;
 }
 .bp-export-buttons {
     display: inline-flex;

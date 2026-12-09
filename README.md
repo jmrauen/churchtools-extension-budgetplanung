@@ -3,6 +3,18 @@
 Budgetverantwortliche sehen die Budgets ihrer Kostenstellen und planen das Budget für das kommende Jahr.
 Zu jeder Planung lassen sich Notizen erfassen.
 
+## Screenshots
+
+Aufgenommen im Demo-Modus (`npm run dev:demo`), alle Daten sind erfunden.
+
+| Meine Kostenstellen | Übersicht für das Finanz-Team |
+| --- | --- |
+| ![Meine Kostenstellen](docs/screenshots/1-meine-kostenstellen.png) | ![Übersicht](docs/screenshots/2-uebersicht.png) |
+| **Kostenstelle aus der Übersicht geöffnet** | **Budgetverantwortliche** |
+| ![Kostenstelle](docs/screenshots/3-kostenstelle-detail.png) | ![Verantwortliche](docs/screenshots/4-verantwortliche.png) |
+
+<img alt="Smartphone-Ansicht" src="docs/screenshots/5-smartphone.png" width="260">
+
 ## Wer ist budgetverantwortlich?
 
 Kostenstellen werden in ChurchTools (Finanzen → Kostenstellen) mit einer Gruppe verknüpft. Maßgeblich ist die
@@ -74,7 +86,8 @@ als dieselbe Nummer). Als Vergleichswert dient das jüngste vorhandene Budgetjah
   Eingabefelder haben 16 px Schrift (kein Zoomen unter iOS), Tippflächen sind bei Touch-Bedienung größer.
 - Für das Finanz-Team (nur wer das globale Recht „Finanzen: Stammdaten bearbeiten“ hat):
   Ansicht aller Kostenstellen, Übersicht mit Summen, Zurücksetzen auf Entwurf, Löschen von Planungen
-  (Entwürfe und eingereichte, jeweils mit Rückfrage) und CSV-Export
+  (Entwürfe und eingereichte, jeweils mit Rückfrage) sowie Export als Excel oder CSV, wahlweise
+  je Position oder zusammengefasst je Kostenstelle
 
 ## Datenspeicherung
 
@@ -132,8 +145,10 @@ npm run deploy  # erstellt releases/churchtools-extension-budgetplanung-v<versio
 ### Aufbau
 
 - `src/domain.ts`: Fachlogik ohne API (Verantwortung, Zusammenführen der Kostenstellen, Beträge, CSV)
+- `src/xlsx.ts`: Excel-Datei (.xlsx) ohne externe Bibliothek
+- `src/pageTitle.ts`: Titel des Browserfensters
 - `src/api.ts`: ChurchTools-API und Speicherung im Custom Module
 - `src/App.vue`: Layout, Kostenstellenliste, Ansichten
 - `src/components/PlanEditor.vue`: Budgetverlauf, Planungspositionen, Notizen
-- `src/components/Overview.vue`: Übersicht und CSV-Export für das Finanz-Team
+- `src/components/Overview.vue`: Übersicht und Excel/CSV-Export für das Finanz-Team
 - `tests/domain.test.ts`: Tests der Fachlogik
