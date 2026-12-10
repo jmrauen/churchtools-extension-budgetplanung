@@ -79,6 +79,13 @@ const values: Value[] = [
             { label: 'Lizenzen (CCLI, Streaming)', amount: 45000 },
         ]),
     },
+    {
+        id: 4,
+        dataCategoryId: 1,
+        value: plan('5090', 'Teilnehmerbeiträge Freizeit', 'submitted', [
+            { label: 'Teilnehmerbeiträge Jugendfreizeit', amount: 90000, comment: '30 × 300 € abzüglich Ermäßigungen' },
+        ]),
+    },
 ];
 let nextId = values.length + 1;
 
@@ -98,6 +105,8 @@ const data: Record<string, unknown> = {
         center(6, '5010', 'Teenkreis', 15, 45000, 38210, youth),
         center(7, '6000', 'Gottesdienst & Technik', 15, 150000, 162400, tech),
         center(8, '6010', 'Musik', 15, 80000, 54300, tech),
+        center(9, '5090', 'Teilnehmerbeiträge Freizeit', 15, 0, -84000, youth),
+        center(10, '6090', 'Kollekten Gottesdienst', 15, 0, -1250000, tech),
     ],
     // Eigene Mitgliedschaften: Budgetverantwortung nur in Gruppe 8.
     '/persons/1/groups': [

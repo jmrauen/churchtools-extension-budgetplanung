@@ -316,6 +316,19 @@
     font-size: 14px;
     border-bottom: 0;
 }
+.bp-table .bp-kind-row td {
+    padding-top: 18px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--bp-text);
+}
+.bp-table .bp-kind-row small {
+    font-weight: 400;
+}
+.bp-table .bp-kind-total td {
+    font-weight: 600;
+    border-bottom: 2px solid var(--bp-border);
+}
 .bp-table .num {
     text-align: right;
     font-variant-numeric: tabular-nums;
@@ -1613,6 +1626,16 @@ th small {
     }
     .bp-table.bp-cards td[colspan] {
         grid-column: 1 / -1;
+    }
+    .bp-table.bp-cards tbody tr.bp-kind-row {
+        margin-bottom: 4px;
+        padding: 8px 0 0;
+        border: 0;
+        background: none;
+    }
+    .bp-table.bp-cards tbody tr.bp-kind-total {
+        grid-template-columns: 1fr;
+        margin-bottom: 18px;
     }
     .bp-row-click:hover td {
         background: transparent;

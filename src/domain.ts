@@ -256,6 +256,14 @@ export const planTotal = (plan: Pick<Plan, 'positions'> | undefined) =>
 export const referenceBudget = (line: BudgetLine, planYear: number) =>
     line.history.find(entry => entry.year < planYear);
 
+/** Einnahme oder Ausgabe, rein nach Vorzeichen: Überwiegen in der jüngsten Periode vor dem Planungsjahr mit Buchungen
+ * die Einnahmen (ausgegeben < 0), ist die Kostenstelle eine Einnahme-Kostenstelle. */
+export type BudgetKind = 'expense' | 'income';
+export function budgetKind(line: BudgetLine, planYear: number): BudgetKind {
+    const entry = line.history.find(item => item.year < planYear && !!item.spent);
+    return (entry?.spent ?? 0) < 0 ? 'income' : 'expense';
+}
+
 export const budgetForYear = (line: BudgetLine, year: number) => line.history.find(entry => entry.year === year);
 
 export function emptyPlan(line: BudgetLine, year: number): Plan {

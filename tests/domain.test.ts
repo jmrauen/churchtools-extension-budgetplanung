@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     budgetFieldId,
     budgetGroupIds,
+    budgetKind,
     buildBudgetLines,
     collectResponsibles,
     defaultFilter,
@@ -172,6 +173,54 @@ describe('buildBudgetLines', () => {
             new Set(),
         );
         expect(lines.map(line => line.number)).toEqual(['900', '10000']);
+    });
+});
+
+describe('budgetKind', () => {
+    const line = (history: [number, number | null][]) =>
+        ({
+            number: '1',
+            name: 'x',
+            responsible: false,
+            history: history.map(([year, spent]) => ({
+                year,
+                periodId: year,
+                costCenterId: year,
+                budget: null,
+                spent,
+                balance: null,
+            })),
+        }) as Parameters<typeof budgetKind>[0];
+    it('erkennt Einnahmen am negativen Ist der jüngsten Vorperiode mit Buchungen', () => {
+        expect(
+            budgetKind(
+                line([
+                    [2025, -5000],
+                    [2024, 300],
+                ]),
+                2026,
+            ),
+        ).toBe('income');
+        expect(
+            budgetKind(
+                line([
+                    [2025, 0],
+                    [2024, -300],
+                ]),
+                2026,
+            ),
+        ).toBe('income');
+        expect(
+            budgetKind(
+                line([
+                    [2026, -100],
+                    [2025, 2000],
+                ]),
+                2026,
+            ),
+        ).toBe('expense');
+        expect(budgetKind(line([[2025, null]]), 2026)).toBe('expense');
+        expect(budgetKind(line([]), 2026)).toBe('expense');
     });
 });
 

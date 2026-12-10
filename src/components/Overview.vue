@@ -2,6 +2,7 @@
 import { computed, defineEmits, defineProps, onBeforeUnmount, ref, watch } from 'vue';
 import { displayName, errorMessage, groupUrl, importPlans, loadBudgetResponsibles, type CurrentUser } from '../api';
 import {
+    budgetKind,
     formatCents,
     groupTitles,
     hasBudgetField,
@@ -13,6 +14,7 @@ import {
     plansFromChurchTools,
     planTotal,
     referenceBudget,
+    type BudgetKind,
     type BudgetLine,
     type GroupMembership,
     type PlanScope,
@@ -172,23 +174,62 @@ const rows = computed(() =>
             line,
             plan,
             toPlan: isToPlan(line, props.scope),
+            kind: budgetKind(line, props.year),
             reference: referenceBudget(line, props.year),
             planned: plan ? planTotal(plan) : null,
             status: !plan ? 'Offen' : plan.status === 'submitted' ? 'Eingereicht' : 'Entwurf',
+        }))
+        .map(row => ({
+            ...row,
+            // Ist im Referenzjahr als positiver Betrag: ausgegeben bzw. eingenommen.
+            actual:
+                row.reference?.spent == null
+                    ? null
+                    : row.kind === 'income'
+                      ? -row.reference.spent
+                      : row.reference.spent,
+            // Vergleichswert für die Veränderung: Budget bei Ausgaben, Ist bei Einnahmen.
+            compare:
+                row.kind === 'income'
+                    ? row.reference?.spent == null
+                        ? null
+                        : -row.reference.spent
+                    : row.reference?.budget,
         })),
 );
+
+type OverviewRow = (typeof rows.value)[number];
+const KIND_TITLES: Record<BudgetKind, string> = { expense: 'Ausgaben', income: 'Einnahmen' };
+const sum = (list: OverviewRow[], value: (row: OverviewRow) => number | null | undefined) =>
+    list.reduce((total, row) => total + (value(row) ?? 0), 0);
+const sections = computed(() =>
+    (['expense', 'income'] as BudgetKind[])
+        .map(kind => {
+            const list = rows.value.filter(row => row.kind === kind);
+            return {
+                kind,
+                title: KIND_TITLES[kind],
+                rows: list,
+                reference: sum(list, row => row.reference?.budget),
+                actual: sum(list, row => row.actual),
+                compare: sum(list, row => row.compare),
+                planned: sum(list, row => row.planned),
+            };
+        })
+        .filter(section => section.rows.length),
+);
+const sectionOf = (kind: BudgetKind) => sections.value.find(section => section.kind === kind);
 
 const open = (number: string) =>
     emit(
         'open',
         number,
-        rows.value.map(row => row.line.number),
+        sections.value.flatMap(section => section.rows.map(row => row.line.number)),
     );
 
 const totals = computed(() => ({
-    reference: rows.value.reduce((sum, row) => sum + (row.reference?.budget ?? 0), 0),
-    spent: rows.value.reduce((sum, row) => sum + (row.reference?.spent ?? 0), 0),
-    planned: rows.value.reduce((sum, row) => sum + (row.planned ?? 0), 0),
+    expense: sectionOf('expense'),
+    income: sectionOf('income'),
     submitted: rows.value.filter(row => row.plan?.status === 'submitted').length,
 }));
 
@@ -208,51 +249,58 @@ function budgetSheet() {
         'Zu planen',
         'Gruppe',
         'Budgetverantwortliche',
+        'Art',
         'Referenzjahr',
         'Budget Referenzjahr',
-        'Ausgegeben Referenzjahr',
+        'Ist Referenzjahr',
         `Planung ${props.year}`,
         'Status',
         'Anzahl Wünsche',
         'Notizen',
     ];
-    const rowsOut: ExportCell[][] = rows.value.map(row => [
-        row.line.number,
-        row.line.name,
-        row.toPlan ? 'ja' : 'nein',
-        row.line.groupTitle ?? '',
-        responsibleNames(row.line),
-        row.reference?.year ?? '',
-        euro(row.reference?.budget),
-        euro(row.reference?.spent),
-        euro(row.planned),
-        row.status,
-        row.plan?.positions.length ?? 0,
-        (row.plan?.notes ?? []).map(note => `${note.authorName}: ${note.text}`).join(' | '),
-    ]);
+    const rowsOut: ExportCell[][] = sections.value
+        .flatMap(section => section.rows)
+        .map(row => [
+            row.line.number,
+            row.line.name,
+            row.toPlan ? 'ja' : 'nein',
+            row.line.groupTitle ?? '',
+            responsibleNames(row.line),
+            row.kind === 'income' ? 'Einnahme' : 'Ausgabe',
+            row.reference?.year ?? '',
+            euro(row.reference?.budget),
+            euro(row.actual),
+            euro(row.planned),
+            row.status,
+            row.plan?.positions.length ?? 0,
+            (row.plan?.notes ?? []).map(note => `${note.authorName}: ${note.text}`).join(' | '),
+        ]);
     return {
         name: 'Budgets',
         header,
         rows: rowsOut,
-        moneyColumns: [6, 7, 8],
-        widths: [12, 32, 10, 24, 32, 12, 16, 16, 16, 12, 14, 50],
+        moneyColumns: [7, 8, 9],
+        widths: [12, 32, 10, 24, 32, 10, 12, 16, 16, 16, 12, 14, 50],
     };
 }
 
 function wishSheet() {
-    const header = ['Kostenstelle', 'Name', 'Gruppe', 'Status', 'Wunsch', 'Betrag', 'Begründung'];
-    const rowsOut: ExportCell[][] = rows.value.flatMap(row =>
-        (row.plan?.positions ?? []).map(position => [
-            row.line.number,
-            row.line.name,
-            row.line.groupTitle ?? '',
-            row.status,
-            position.label,
-            euro(position.amount),
-            position.comment ?? '',
-        ]),
-    );
-    return { name: 'Wünsche', header, rows: rowsOut, moneyColumns: [5], widths: [12, 32, 24, 12, 36, 14, 50] };
+    const header = ['Kostenstelle', 'Name', 'Gruppe', 'Art', 'Status', 'Wunsch', 'Betrag', 'Begründung'];
+    const rowsOut: ExportCell[][] = sections.value
+        .flatMap(section => section.rows)
+        .flatMap(row =>
+            (row.plan?.positions ?? []).map(position => [
+                row.line.number,
+                row.line.name,
+                row.line.groupTitle ?? '',
+                row.kind === 'income' ? 'Einnahme' : 'Ausgabe',
+                row.status,
+                position.label,
+                euro(position.amount),
+                position.comment ?? '',
+            ]),
+        );
+    return { name: 'Wünsche', header, rows: rowsOut, moneyColumns: [6], widths: [12, 32, 24, 10, 12, 36, 14, 50] };
 }
 
 function exportExcel() {
@@ -309,19 +357,36 @@ function exportExcel() {
 
         <FilterBar v-model="filter" :groups="groups" :shown="rows.length" :total="lines.length" />
         <div class="bp-stats">
-            <div class="bp-stat">
-                <span class="bp-muted">Letztes Budget</span><strong>{{ formatCents(totals.reference) }}</strong>
-            </div>
-            <div class="bp-stat">
-                <span class="bp-muted">Davon ausgegeben</span><strong>{{ formatCents(totals.spent) }}</strong>
-            </div>
-            <div class="bp-stat highlight">
-                <span class="bp-muted">Geplant {{ year }}</span
-                ><strong>{{ formatCents(totals.planned) }}</strong>
-                <small v-if="totals.planned" class="bp-muted">{{
-                    percentChange(totals.reference, totals.planned)
-                }}</small>
-            </div>
+            <template v-if="totals.expense">
+                <div class="bp-stat">
+                    <span class="bp-muted">Ausgaben: letztes Budget</span
+                    ><strong>{{ formatCents(totals.expense.reference) }}</strong>
+                </div>
+                <div class="bp-stat">
+                    <span class="bp-muted">Davon ausgegeben</span
+                    ><strong>{{ formatCents(totals.expense.actual) }}</strong>
+                </div>
+                <div class="bp-stat highlight">
+                    <span class="bp-muted">Ausgaben geplant {{ year }}</span
+                    ><strong>{{ formatCents(totals.expense.planned) }}</strong>
+                    <small v-if="totals.expense.planned" class="bp-muted">{{
+                        percentChange(totals.expense.reference, totals.expense.planned)
+                    }}</small>
+                </div>
+            </template>
+            <template v-if="totals.income">
+                <div class="bp-stat">
+                    <span class="bp-muted">Einnahmen zuletzt</span
+                    ><strong>{{ formatCents(totals.income.actual) }}</strong>
+                </div>
+                <div class="bp-stat highlight">
+                    <span class="bp-muted">Einnahmen geplant {{ year }}</span
+                    ><strong>{{ formatCents(totals.income.planned) }}</strong>
+                    <small v-if="totals.income.planned" class="bp-muted">{{
+                        percentChange(totals.income.actual, totals.income.planned)
+                    }}</small>
+                </div>
+            </template>
             <div class="bp-stat">
                 <span class="bp-muted">Eingereicht</span>
                 <strong>{{ totals.submitted }} / {{ rows.length }}</strong>
@@ -346,9 +411,15 @@ function exportExcel() {
                         <th />
                     </tr>
                 </thead>
-                <tbody>
+                <tbody v-for="section in sections" :key="section.kind">
+                    <tr class="bp-kind-row">
+                        <td colspan="7">
+                            {{ section.title }}
+                            <small class="bp-muted">({{ section.rows.length }} Kostenstellen)</small>
+                        </td>
+                    </tr>
                     <tr
-                        v-for="row in rows"
+                        v-for="row in section.rows"
                         :key="row.line.number"
                         class="bp-row-click"
                         :class="{ 'bp-row-muted': !row.toPlan }"
@@ -450,15 +521,23 @@ function exportExcel() {
                                 </div>
                             </div>
                         </td>
-                        <td class="num" data-label="Letztes Budget / ausgegeben">
+                        <td
+                            class="num"
+                            :data-label="
+                                row.kind === 'income' ? 'Letztes Budget / eingenommen' : 'Letztes Budget / ausgegeben'
+                            "
+                        >
                             {{ formatCents(row.reference?.budget) }}
                             <small v-if="row.reference" class="bp-muted">({{ row.reference.year }})</small>
-                            <div class="bp-sub">{{ formatCents(row.reference?.spent) }}</div>
+                            <div class="bp-sub">
+                                <template v-if="row.kind === 'income' && row.actual != null">eingenommen </template
+                                >{{ formatCents(row.actual) }}
+                            </div>
                         </td>
                         <td class="num" :data-label="`Planung ${year}`">
                             {{ formatCents(row.planned) }}
                             <div v-if="row.planned != null" class="bp-sub">
-                                {{ percentChange(row.reference?.budget, row.planned) }}
+                                {{ percentChange(row.compare, row.planned) }}
                             </div>
                         </td>
                         <td class="bp-card-status">
@@ -471,7 +550,26 @@ function exportExcel() {
                             <DeletePlanButton v-if="row.plan" :plan="row.plan" @deleted="emit('deleted', $event)" />
                         </td>
                     </tr>
-                    <tr v-if="!rows.length">
+                    <tr class="bp-kind-total">
+                        <td colspan="3">Summe {{ section.title }}</td>
+                        <td
+                            class="num"
+                            :data-label="section.kind === 'income' ? 'eingenommen' : 'Letztes Budget / ausgegeben'"
+                        >
+                            <template v-if="section.kind === 'expense'">{{ formatCents(section.reference) }}</template>
+                            <div class="bp-sub">{{ formatCents(section.actual) }}</div>
+                        </td>
+                        <td class="num" :data-label="`Planung ${year}`">
+                            {{ formatCents(section.planned) }}
+                            <div v-if="section.planned" class="bp-sub">
+                                {{ percentChange(section.compare, section.planned) }}
+                            </div>
+                        </td>
+                        <td colspan="2" />
+                    </tr>
+                </tbody>
+                <tbody v-if="!rows.length">
+                    <tr>
                         <td class="bp-muted bp-center" colspan="7">Keine Kostenstellen passen zum Filter.</td>
                     </tr>
                 </tbody>
