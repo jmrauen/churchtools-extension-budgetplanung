@@ -83,7 +83,11 @@ const values: Value[] = [
         id: 4,
         dataCategoryId: 1,
         value: plan('5090', 'Teilnehmerbeiträge Freizeit', 'submitted', [
-            { label: 'Teilnehmerbeiträge Jugendfreizeit', amount: 90000, comment: '30 × 300 € abzüglich Ermäßigungen' },
+            {
+                label: 'Teilnehmerbeiträge Jugendfreizeit',
+                amount: -90000,
+                comment: '30 × 300 € abzüglich Ermäßigungen',
+            },
         ]),
     },
 ];
@@ -106,7 +110,7 @@ const data: Record<string, unknown> = {
         center(7, '6000', 'Gottesdienst & Technik', 15, 150000, 162400, tech),
         center(8, '6010', 'Musik', 15, 80000, 54300, tech),
         center(9, '5090', 'Teilnehmerbeiträge Freizeit', 15, 0, -84000, youth),
-        center(10, '6090', 'Kollekten Gottesdienst', 15, 0, -1250000, tech),
+        center(10, '6090', 'Kollekten Gottesdienst', 15, -1200000, -1250000, tech),
         center(11, '7000', 'Gebäude & Hausmeisterei', 15, 50000, 42000, null),
     ],
     // Eigene Mitgliedschaften: Budgetverantwortung nur in Gruppe 8.

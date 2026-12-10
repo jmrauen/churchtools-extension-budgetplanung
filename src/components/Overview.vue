@@ -203,24 +203,35 @@ const rows = computed(() =>
             planned: plan ? planTotal(plan) : null,
             status: !plan ? 'Offen' : plan.status === 'submitted' ? 'Eingereicht' : 'Entwurf',
         }))
-        .map(row => ({
-            ...row,
-            // Ist im Referenzjahr als positiver Betrag: ausgegeben bzw. eingenommen.
-            actual:
-                row.reference?.spent == null
-                    ? null
-                    : row.kind === 'income'
-                      ? -row.reference.spent
-                      : row.reference.spent,
-            // Vergleichswert für die Veränderung: Budget bei Ausgaben, Ist bei Einnahmen.
-            compare:
-                row.kind === 'income'
-                    ? row.reference?.spent == null
-                        ? null
-                        : -row.reference.spent
-                    : row.reference?.budget,
-        })),
+        .map(row => {
+            const income = row.kind === 'income';
+            // Bei Einnahmen werden Beträge unabhängig von der Vorzeichen-Konvention positiv gezeigt:
+            // ChurchTools führt Einnahmen im Ist negativ, Budgets und übernommene Planungen oft ebenfalls.
+            const planSign = income && (row.planned ?? 0) < 0 ? -1 : 1;
+            const budget = row.reference?.budget ?? null;
+            const actual = row.reference?.spent == null ? null : income ? -row.reference.spent : row.reference.spent;
+            return {
+                ...row,
+                planSign,
+                planned: row.planned == null ? null : row.planned * planSign,
+                budget: income && budget != null ? Math.abs(budget) : budget,
+                // Ist im Referenzjahr als positiver Betrag: ausgegeben bzw. eingenommen.
+                actual,
+                // Vergleichswert für die Veränderung: Budget bei Ausgaben, Ist bei Einnahmen.
+                compare: income ? actual : budget,
+            };
+        }),
 );
+
+/** Referenzjahr der Übersicht (das häufigste der angezeigten Zeilen) und ob es noch läuft. */
+const refYear = computed(() => {
+    const counts = new Map<number, number>();
+    for (const row of rows.value)
+        if (row.reference) counts.set(row.reference.year, (counts.get(row.reference.year) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? props.year - 1;
+});
+const refRunning = computed(() => refYear.value >= new Date().getFullYear());
+const refLabel = computed(() => `${refYear.value}${refRunning.value ? ' (bisher)' : ''}`);
 
 type OverviewRow = (typeof rows.value)[number];
 const KIND_TITLES: Record<BudgetKind, string> = { expense: 'Ausgaben', income: 'Einnahmen' };
@@ -234,7 +245,7 @@ const sections = computed(() =>
                 kind,
                 title: KIND_TITLES[kind],
                 rows: list,
-                reference: sum(list, row => row.reference?.budget),
+                reference: sum(list, row => row.budget),
                 actual: sum(list, row => row.actual),
                 compare: sum(list, row => row.compare),
                 planned: sum(list, row => row.planned),
@@ -292,7 +303,7 @@ function budgetSheet() {
             responsibleNames(row.line),
             row.kind === 'income' ? 'Einnahme' : 'Ausgabe',
             row.reference?.year ?? '',
-            euro(row.reference?.budget),
+            euro(row.budget),
             euro(row.actual),
             euro(row.planned),
             row.status,
@@ -320,7 +331,7 @@ function wishSheet() {
                 row.kind === 'income' ? 'Einnahme' : 'Ausgabe',
                 row.status,
                 position.label,
-                euro(position.amount),
+                euro(position.amount * row.planSign),
                 position.comment ?? '',
             ]),
         );
@@ -414,11 +425,11 @@ function exportExcel() {
         <div class="bp-stats">
             <template v-if="totals.expense">
                 <div class="bp-stat">
-                    <span class="bp-muted">Ausgaben: letztes Budget</span
+                    <span class="bp-muted">Ausgaben: Budget {{ refYear }}</span
                     ><strong>{{ formatCents(totals.expense.reference) }}</strong>
                 </div>
                 <div class="bp-stat">
-                    <span class="bp-muted">Davon ausgegeben</span
+                    <span class="bp-muted">Ausgegeben {{ refLabel }}</span
                     ><strong>{{ formatCents(totals.expense.actual) }}</strong>
                 </div>
                 <div class="bp-stat highlight">
@@ -431,7 +442,7 @@ function exportExcel() {
             </template>
             <template v-if="totals.income">
                 <div class="bp-stat">
-                    <span class="bp-muted">Einnahmen zuletzt</span
+                    <span class="bp-muted">Eingenommen {{ refLabel }}</span
                     ><strong>{{ formatCents(totals.income.actual) }}</strong>
                 </div>
                 <div class="bp-stat highlight">
@@ -460,7 +471,11 @@ function exportExcel() {
                         <th title="Muss diese Kostenstelle geplant werden?">Zu planen</th>
                         <th>Kostenstelle</th>
                         <th>Gruppe · Budgetverantwortliche</th>
-                        <th class="num">Letztes Budget<br /><small>davon ausgegeben</small></th>
+                        <th class="num">
+                            Letztes Budget<br /><small
+                                >ausgegeben bzw. eingenommen{{ refRunning ? ' (bisher)' : '' }}</small
+                            >
+                        </th>
                         <th class="num">Planung {{ year }}<br /><small>Veränderung</small></th>
                         <th>Status</th>
                         <th />
@@ -582,7 +597,7 @@ function exportExcel() {
                                 row.kind === 'income' ? 'Letztes Budget / eingenommen' : 'Letztes Budget / ausgegeben'
                             "
                         >
-                            {{ formatCents(row.reference?.budget) }}
+                            {{ formatCents(row.budget) }}
                             <small v-if="row.reference" class="bp-muted">({{ row.reference.year }})</small>
                             <div class="bp-sub">
                                 <template v-if="row.kind === 'income' && row.actual != null">eingenommen </template
