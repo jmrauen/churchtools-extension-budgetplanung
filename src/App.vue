@@ -47,7 +47,7 @@ const admin = ref(false);
 const scope = ref<PlanScope>({});
 const scopeError = ref('');
 const canEditGroups = ref(false);
-// Gruppenmitgliedsfelder anlegen nur mit dem globalen Recht „Personen administrieren“.
+// Gruppenmitgliedsfelder anlegen nur mit dem globalen Recht „Personen administrieren“ oder „Gruppen administrieren“.
 const canCreateFields = ref(false);
 // Leserecht auf die Kategorie „Budgetplanung – Einstellungen“ fehlt: „zu planen“ kann nicht gelesen werden.
 const settingsHidden = ref(false);
@@ -149,7 +149,7 @@ async function load() {
         user.value = me;
         admin.value = isFinanceAdmin(global?.finance);
         canEditGroups.value = canEditCostCenters(global?.finance);
-        canCreateFields.value = global?.administerPersons ?? false;
+        canCreateFields.value = !!global && (global.administerPersons || global.administerGroups);
         budgetGroups.value = budgetGroupIds(memberships);
         lines.value = buildBudgetLines(costCenters, periods, budgetGroups.value);
         if (!responsibleLines.value.length && admin.value) view.value = 'overview';

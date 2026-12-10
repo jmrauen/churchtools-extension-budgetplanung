@@ -538,7 +538,7 @@ function exportExcel() {
                                         :title="
                                             canCreateFields
                                                 ? 'Die Gruppe hat kein Gruppenmitgliedsfeld „Budgetverantwortung“.'
-                                                : 'Die Gruppe hat kein Gruppenmitgliedsfeld „Budgetverantwortung“. Anlegen darf es nur, wer das globale Recht „Personen administrieren“ hat.'
+                                                : 'Die Gruppe hat kein Gruppenmitgliedsfeld „Budgetverantwortung“. Anlegen darf es nur, wer das globale Recht „Personen administrieren“ oder „Gruppen administrieren“ hat.'
                                         "
                                         >Feld fehlt</span
                                     >

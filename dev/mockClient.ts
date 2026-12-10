@@ -170,7 +170,7 @@ const data: Record<string, unknown> = {
     // Demo als Finanz-Team, damit „Übersicht" und „Verantwortliche" sichtbar sind.
     '/permissions/global': {
         finance: { 'edit accounting period': [15], 'edit masterdata': true },
-        churchdb: { 'administer persons': true },
+        churchcore: { 'administer persons': true },
     },
     '/permissions/definitions?scope=all': {
         modules: [{ key: 'budgetplanung', permissions: [{ authId: 2110, key: 'view' }] }],

@@ -64,12 +64,19 @@ export const loadMemberships = (personId: number) =>
 export async function loadGlobalPermissions(): Promise<{
     finance?: GlobalFinancePermissions;
     administerPersons: boolean;
+    administerGroups: boolean;
 }> {
+    // „Personen administrieren“ liegt im Modul churchcore, „Gruppen administrieren“ in churchdb.
     const global = await churchtoolsClient.get<{
         finance?: GlobalFinancePermissions;
-        churchdb?: { 'administer persons'?: boolean };
+        churchcore?: { 'administer persons'?: boolean };
+        churchdb?: { 'administer groups'?: boolean };
     }>('/permissions/global');
-    return { finance: global.finance, administerPersons: global.churchdb?.['administer persons'] === true };
+    return {
+        finance: global.finance,
+        administerPersons: global.churchcore?.['administer persons'] === true,
+        administerGroups: global.churchdb?.['administer groups'] === true,
+    };
 }
 
 // ---------- Speicherung der Planungen im Custom Module (CCM) ----------

@@ -13,7 +13,7 @@ const props = defineProps<{
     groupTitle: string;
     members: GroupMembership[];
     fieldId?: number;
-    /** Feld anlegen nur mit dem globalen Recht „Personen administrieren“. */
+    /** Feld anlegen nur mit dem globalen Recht „Personen administrieren“ oder „Gruppen administrieren“. */
     canCreateField?: boolean;
 }>();
 const emit = defineEmits<{ changed: []; saved: [] }>();
@@ -103,7 +103,8 @@ async function save() {
                 angelegt (Sicherheitsstufe 3, nicht im Anmeldeformular).
             </p>
             <p v-if="!canCreateField" class="bp-alert info bp-small">
-                Anlegen darf das Feld nur, wer das globale Recht „Personen administrieren“ hat.
+                Anlegen darf das Feld nur, wer das globale Recht „Personen administrieren“ oder „Gruppen administrieren“
+                hat.
             </p>
             <div v-else class="bp-actions">
                 <button v-if="!confirmCreate" class="bp-btn primary" type="button" @click="confirmCreate = true">
