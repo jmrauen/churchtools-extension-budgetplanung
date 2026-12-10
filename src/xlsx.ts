@@ -1,5 +1,5 @@
 // Minimaler Excel-Export (.xlsx, Office Open XML) ohne externe Bibliothek.
-// Ein Tabellenblatt, erste Zeile fett und fixiert, Autofilter, Beträge als echte Zahlen im Euro-Format.
+// Ein oder mehrere Tabellenblätter, erste Zeile fett und fixiert, Autofilter, Beträge als echte Zahlen im Euro-Format.
 
 export type XlsxCell = string | number | null | undefined;
 export type XlsxSheet = {
@@ -76,10 +76,16 @@ const STYLES =
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
     '</styleSheet>';
 
+const sheetName = (name: string, index: number) =>
+    escapeXml(name.replace(/[[\]:*?/\\]/g, ' ').slice(0, 31) || `Tabelle${index + 1}`);
+
 /** Erzeugt die Dateien einer .xlsx-Arbeitsmappe (Pfad → Inhalt). */
-export function xlsxFiles(sheet: XlsxSheet): [string, string][] {
+export function xlsxFiles(input: XlsxSheet | XlsxSheet[]): [string, string][] {
+    const sheets = Array.isArray(input) ? input : [input];
     // Blattnamen: max. 31 Zeichen, keine []:*?/\
-    const name = escapeXml(sheet.name.replace(/[[\]:*?/\\]/g, ' ').slice(0, 31) || 'Tabelle1');
+    const names = sheets.map((sheet, i) => sheetName(sheet.name, i));
+    const lastRef = (sheet: XlsxSheet) =>
+        `$${columnName(Math.max(sheet.header.length - 1, 0))}$${sheet.rows.length + 1}`;
     return [
         [
             '[Content_Types].xml',
@@ -88,7 +94,12 @@ export function xlsxFiles(sheet: XlsxSheet): [string, string][] {
                 '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
                 '<Default Extension="xml" ContentType="application/xml"/>' +
                 '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-                '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+                sheets
+                    .map(
+                        (_, i) =>
+                            `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+                    )
+                    .join('') +
                 '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
                 '</Types>',
         ],
@@ -103,20 +114,32 @@ export function xlsxFiles(sheet: XlsxSheet): [string, string][] {
             'xl/workbook.xml',
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
                 '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-                `<sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets>` +
-                `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${name.replace(/'/g, "''")}'!$A$1:$${columnName(Math.max(sheet.header.length - 1, 0))}$${sheet.rows.length + 1}</definedName></definedNames>` +
+                `<sheets>${names.map((name, i) => `<sheet name="${name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>` +
+                '<definedNames>' +
+                sheets
+                    .map(
+                        (sheet, i) =>
+                            `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${names[i]!.replace(/'/g, "''")}'!$A$1:${lastRef(sheet)}</definedName>`,
+                    )
+                    .join('') +
+                '</definedNames>' +
                 '</workbook>',
         ],
         [
             'xl/_rels/workbook.xml.rels',
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
                 '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
-                '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+                sheets
+                    .map(
+                        (_, i) =>
+                            `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`,
+                    )
+                    .join('') +
+                `<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
                 '</Relationships>',
         ],
         ['xl/styles.xml', STYLES],
-        ['xl/worksheets/sheet1.xml', sheetXml(sheet)],
+        ...sheets.map((sheet, i): [string, string] => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sheet)]),
     ];
 }
 
@@ -195,4 +218,4 @@ export function zip(files: [string, string | Uint8Array][], date = new Date()): 
     return result;
 }
 
-export const toXlsx = (sheet: XlsxSheet): Uint8Array => zip(xlsxFiles(sheet));
+export const toXlsx = (sheets: XlsxSheet | XlsxSheet[]): Uint8Array => zip(xlsxFiles(sheets));

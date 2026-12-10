@@ -21,6 +21,32 @@ describe('Excel-Export', () => {
         expect(sheet).toContain('<autoFilter ref="A1:B2"/>');
     });
 
+    it('legt mehrere Tabellenblätter in der angegebenen Reihenfolge an', () => {
+        const files = new Map(
+            xlsxFiles([
+                { name: 'Budgets', header: ['a'], rows: [[1]] },
+                {
+                    name: 'Wünsche',
+                    header: ['b', 'c'],
+                    rows: [
+                        [2, 3],
+                        [4, 5],
+                    ],
+                },
+            ]),
+        );
+        const workbook = files.get('xl/workbook.xml')!;
+        expect(workbook).toContain(
+            '<sheet name="Budgets" sheetId="1" r:id="rId1"/><sheet name="Wünsche" sheetId="2" r:id="rId2"/>',
+        );
+        expect(workbook).toContain(`localSheetId="1" hidden="1">'Wünsche'!$A$1:$B$3`);
+        expect(files.get('xl/_rels/workbook.xml.rels')).toContain(
+            'Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"',
+        );
+        expect(files.get('[Content_Types].xml')).toContain('/xl/worksheets/sheet2.xml');
+        expect(files.get('xl/worksheets/sheet2.xml')).toContain('<autoFilter ref="A1:B3"/>');
+    });
+
     it('erzeugt ein gültiges ZIP-Archiv', () => {
         const bytes = toXlsx({ name: 'x', header: ['a'], rows: [[1]] });
         expect([...bytes.slice(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);

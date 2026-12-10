@@ -13,7 +13,6 @@ import {
     plansFromChurchTools,
     planTotal,
     referenceBudget,
-    toCsv,
     type BudgetLine,
     type GroupMembership,
     type PlanScope,
@@ -194,29 +193,15 @@ const totals = computed(() => ({
 }));
 
 const euro = (cents: number | null | undefined) => (cents == null ? null : cents / 100);
-const euroText = (value: number | null) => (value == null ? '' : value.toFixed(2).replace('.', ','));
 
-// ---------- Export (Excel / CSV, je Position oder je Kostenstelle) ----------
-const exportAggregatedKey = 'budgetplanung:export:aggregated';
-const exportAggregated = ref(readStored(exportAggregatedKey) === '1');
-watch(exportAggregated, value => writeStored(exportAggregatedKey, value ? '1' : '0'));
-function readStored(key: string) {
-    try {
-        return localStorage.getItem(key);
-    } catch {
-        return null;
-    }
-}
-function writeStored(key: string, value: string) {
-    try {
-        localStorage.setItem(key, value);
-    } catch {
-        // ignorieren
-    }
-}
-
+// ---------- Excel-Export: Blatt 1 je Budget, Blatt 2 je Wunsch ----------
 type ExportCell = string | number | null;
-function exportTable(aggregated: boolean) {
+const responsibleNames = (line: BudgetLine) =>
+    (responsiblesFor(line)?.people ?? [])
+        .map(person => (person.access ? person.name : `${person.name} (ohne Zugriff)`))
+        .join(', ');
+
+function budgetSheet() {
     const header = [
         'Kostenstelle',
         'Name',
@@ -228,75 +213,57 @@ function exportTable(aggregated: boolean) {
         'Ausgegeben Referenzjahr',
         `Planung ${props.year}`,
         'Status',
-        ...(aggregated ? ['Anzahl Positionen'] : ['Position', 'Positionsbetrag', 'Begründung']),
+        'Anzahl Wünsche',
         'Notizen',
     ];
-    const moneyColumns = aggregated ? [6, 7, 8] : [6, 7, 8, 11];
-    const widths = aggregated
-        ? [12, 32, 10, 24, 32, 12, 16, 16, 16, 12, 12, 50]
-        : [12, 32, 10, 24, 32, 12, 16, 16, 16, 12, 32, 16, 40, 50];
-    const rowsOut: ExportCell[][] = [];
-    for (const row of rows.value) {
-        const base: ExportCell[] = [
+    const rowsOut: ExportCell[][] = rows.value.map(row => [
+        row.line.number,
+        row.line.name,
+        row.toPlan ? 'ja' : 'nein',
+        row.line.groupTitle ?? '',
+        responsibleNames(row.line),
+        row.reference?.year ?? '',
+        euro(row.reference?.budget),
+        euro(row.reference?.spent),
+        euro(row.planned),
+        row.status,
+        row.plan?.positions.length ?? 0,
+        (row.plan?.notes ?? []).map(note => `${note.authorName}: ${note.text}`).join(' | '),
+    ]);
+    return {
+        name: 'Budgets',
+        header,
+        rows: rowsOut,
+        moneyColumns: [6, 7, 8],
+        widths: [12, 32, 10, 24, 32, 12, 16, 16, 16, 12, 14, 50],
+    };
+}
+
+function wishSheet() {
+    const header = ['Kostenstelle', 'Name', 'Gruppe', 'Status', 'Wunsch', 'Betrag', 'Begründung'];
+    const rowsOut: ExportCell[][] = rows.value.flatMap(row =>
+        (row.plan?.positions ?? []).map(position => [
             row.line.number,
             row.line.name,
-            row.toPlan ? 'ja' : 'nein',
             row.line.groupTitle ?? '',
-            (responsiblesFor(row.line)?.people ?? [])
-                .map(person => (person.access ? person.name : `${person.name} (ohne Zugriff)`))
-                .join(', '),
-            row.reference?.year ?? '',
-            euro(row.reference?.budget),
-            euro(row.reference?.spent),
-            euro(row.planned),
             row.status,
-        ];
-        const notes = (row.plan?.notes ?? []).map(note => `${note.authorName}: ${note.text}`).join(' | ');
-        const positions = row.plan?.positions ?? [];
-        if (aggregated) rowsOut.push([...base, positions.length, notes]);
-        else if (!positions.length) rowsOut.push([...base, '', null, '', notes]);
-        else
-            positions.forEach((position, index) =>
-                rowsOut.push([
-                    ...base,
-                    position.label,
-                    euro(position.amount),
-                    position.comment ?? '',
-                    index ? '' : notes,
-                ]),
-            );
-    }
-    return { header, rows: rowsOut, moneyColumns, widths };
+            position.label,
+            euro(position.amount),
+            position.comment ?? '',
+        ]),
+    );
+    return { name: 'Wünsche', header, rows: rowsOut, moneyColumns: [5], widths: [12, 32, 24, 12, 36, 14, 50] };
 }
 
-function download(content: BlobPart, type: string, filename: string) {
+function exportExcel() {
+    const bytes = toXlsx([budgetSheet(), wishSheet()]) as Uint8Array<ArrayBuffer>;
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([content], { type }));
-    link.download = filename;
+    link.href = URL.createObjectURL(
+        new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    );
+    link.download = `budgetplanung-${props.year}.xlsx`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
-function exportFile(format: 'xlsx' | 'csv') {
-    const aggregated = exportAggregated.value;
-    const table = exportTable(aggregated);
-    const filename = `budgetplanung-${props.year}${aggregated ? '-kostenstellen' : '-positionen'}.${format}`;
-    if (format === 'csv') {
-        const money = new Set(table.moneyColumns);
-        const data = [
-            table.header,
-            ...table.rows.map(row =>
-                row.map((cell, i) => (money.has(i) ? euroText(cell as number | null) : (cell ?? ''))),
-            ),
-        ];
-        download(toCsv(data), 'text/csv;charset=utf-8', filename);
-    } else {
-        download(
-            toXlsx({ name: `Planung ${props.year}`, ...table }) as Uint8Array<ArrayBuffer>,
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            filename,
-        );
-    }
 }
 </script>
 
@@ -307,23 +274,9 @@ function exportFile(format: 'xlsx' | 'csv') {
                 <h2>Übersicht Planung {{ year }}</h2>
                 <p class="bp-muted bp-small">Klick auf eine Zeile öffnet die Kostenstelle.</p>
             </div>
-            <div class="bp-export">
-                <label
-                    class="bp-small bp-export-option"
-                    title="Eine Zeile je Kostenstelle statt einer Zeile je Planungsposition"
-                >
-                    <input v-model="exportAggregated" type="checkbox" />
-                    pro Kostenstelle zusammenfassen
-                </label>
-                <div class="bp-export-buttons">
-                    <button class="bp-btn" :disabled="!rows.length" type="button" @click="exportFile('xlsx')">
-                        Excel exportieren
-                    </button>
-                    <button class="bp-btn" :disabled="!rows.length" type="button" @click="exportFile('csv')">
-                        CSV
-                    </button>
-                </div>
-            </div>
+            <button class="bp-btn" :disabled="!rows.length" type="button" @click="exportExcel">
+                Excel exportieren
+            </button>
         </div>
 
         <div v-if="importable.length || importMessage" class="bp-import">
