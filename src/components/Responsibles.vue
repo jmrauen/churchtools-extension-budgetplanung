@@ -20,7 +20,6 @@ const error = ref('');
 const groupPersons = ref(new Map<number, number[]>());
 const persons = ref(new Map<number, PersonInfo>());
 const withoutAccess = ref<number[]>([]);
-const accessChecked = ref(true);
 const groupsWithoutField = ref<number[]>([]);
 
 /** `silent`: im Hintergrund aktualisieren, ohne die Ansicht durch den Ladezustand zu ersetzen. */
@@ -33,7 +32,6 @@ async function load(silent = false) {
         groupPersons.value = result.groupPersons;
         persons.value = result.persons;
         withoutAccess.value = result.withoutAccess;
-        accessChecked.value = result.accessChecked;
         groupsWithoutField.value = result.groupsWithoutField;
     } catch (cause) {
         error.value = errorMessage(cause, 'Die Budgetverantwortlichen konnten nicht geladen werden.');
@@ -138,10 +136,6 @@ const statusText = { open: 'Offen', draft: 'Entwurf', submitted: 'Eingereicht' }
             </div>
 
             <template v-else>
-                <p v-if="!accessChecked" class="bp-alert info">
-                    Ob die Personen die Budgetplanung öffnen dürfen, konnte nicht geprüft werden. Dafür ist das globale
-                    Recht „Personen administrieren“ nötig. Angezeigt werden alle mit Haken bei „Budgetverantwortung“.
-                </p>
                 <p v-if="withoutAccessNames.length" class="bp-alert info">
                     <span>
                         {{ withoutAccessNames.length }}

@@ -90,7 +90,6 @@ const membersByGroup = ref(new Map<number, GroupMembership[]>());
 const fieldIds = ref(new Map<number, number>());
 const responsiblesLoading = ref(false);
 const responsiblesError = ref('');
-const accessChecked = ref(true);
 const hiddenGroups = ref(new Set<number>());
 const groupIds = computed(() =>
     [...new Set(props.lines.flatMap(line => (line.groupId === undefined ? [] : [line.groupId])))].sort((a, b) => a - b),
@@ -127,7 +126,6 @@ async function loadResponsibles() {
             next.set(groupId, { hasField: hasBudgetField(members), people });
         }
         responsibles.value = next;
-        accessChecked.value = result.accessChecked;
         hiddenGroups.value = new Set(result.hiddenGroups);
         membersByGroup.value = result.membersByGroup;
         fieldIds.value = result.fieldIds;
@@ -463,10 +461,6 @@ function exportExcel() {
             </div>
         </div>
         <p v-if="responsiblesError" class="bp-alert info bp-small">{{ responsiblesError }}</p>
-        <p v-if="!accessChecked && !responsiblesError" class="bp-alert info bp-small">
-            Ob die Personen die Budgetplanung öffnen dürfen, konnte nicht geprüft werden. Dafür ist das globale Recht
-            „Personen administrieren“ nötig. Angezeigt werden alle mit Haken bei „Budgetverantwortung“.
-        </p>
         <p v-if="setupMessage" class="bp-alert success bp-small">{{ setupMessage }}</p>
         <div class="bp-scroll">
             <table class="bp-table bp-cards bp-cards-overview">
