@@ -277,6 +277,10 @@ const responsibleNames = (line: BudgetLine) =>
         .map(person => (person.access ? person.name : `${person.name} (ohne Zugriff)`))
         .join(', ');
 
+/** Excel: Einnahmen negativ (wie in der ChurchTools-Buchhaltung), Ausgaben positiv. */
+const signed = (row: OverviewRow, cents: number | null | undefined) =>
+    euro(cents == null || cents === 0 || row.kind === 'expense' ? cents : -cents);
+
 function budgetSheet() {
     const header = [
         'Kostenstelle',
@@ -303,9 +307,9 @@ function budgetSheet() {
             responsibleNames(row.line),
             row.kind === 'income' ? 'Einnahme' : 'Ausgabe',
             row.reference?.year ?? '',
-            euro(row.budget),
-            euro(row.actual),
-            euro(row.planned),
+            signed(row, row.budget),
+            signed(row, row.actual),
+            signed(row, row.planned),
             row.status,
             row.plan?.positions.length ?? 0,
             (row.plan?.notes ?? []).map(note => `${note.authorName}: ${note.text}`).join(' | '),
@@ -331,7 +335,7 @@ function wishSheet() {
                 row.kind === 'income' ? 'Einnahme' : 'Ausgabe',
                 row.status,
                 position.label,
-                euro(position.amount * row.planSign),
+                signed(row, position.amount * row.planSign),
                 position.comment ?? '',
             ]),
         );
