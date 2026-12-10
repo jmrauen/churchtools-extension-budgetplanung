@@ -13,7 +13,7 @@ const center = (
     periodId: number,
     budget: number,
     spent: number,
-    g = group,
+    g: typeof group | null = group,
 ) => ({
     id,
     number,
@@ -107,6 +107,7 @@ const data: Record<string, unknown> = {
         center(8, '6010', 'Musik', 15, 80000, 54300, tech),
         center(9, '5090', 'Teilnehmerbeiträge Freizeit', 15, 0, -84000, youth),
         center(10, '6090', 'Kollekten Gottesdienst', 15, 0, -1250000, tech),
+        center(11, '7000', 'Gebäude & Hausmeisterei', 15, 50000, 42000, null),
     ],
     // Eigene Mitgliedschaften: Budgetverantwortung nur in Gruppe 8.
     '/persons/1/groups': [

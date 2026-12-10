@@ -16,6 +16,7 @@ import {
     isToPlan,
     linesForPlanYear,
     matchesFilter,
+    matchesResponsible,
     mergeNotes,
     NO_GROUP,
     parseEuro,
@@ -221,6 +222,18 @@ describe('budgetKind', () => {
         ).toBe('expense');
         expect(budgetKind(line([[2025, null]]), 2026)).toBe('expense');
         expect(budgetKind(line([]), 2026)).toBe('expense');
+    });
+});
+
+describe('matchesResponsible', () => {
+    it('filtert fehlende Budgetverantwortliche', () => {
+        expect(matchesResponsible('ok', '')).toBe(true);
+        expect(matchesResponsible('noGroup', 'missing')).toBe(true);
+        expect(matchesResponsible('noResponsible', 'missing')).toBe(true);
+        expect(matchesResponsible('unknown', 'missing')).toBe(false);
+        expect(matchesResponsible('ok', 'missing')).toBe(false);
+        expect(matchesResponsible('noGroup', 'noResponsible')).toBe(false);
+        expect(matchesResponsible('noResponsible', 'noResponsible')).toBe(true);
     });
 });
 

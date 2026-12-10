@@ -9,6 +9,7 @@ import {
     isBudgetResponsible,
     isToPlan,
     matchesFilter,
+    matchesResponsible,
     percentChange,
     planKey,
     plansFromChurchTools,
@@ -18,6 +19,7 @@ import {
     type BudgetLine,
     type GroupMembership,
     type PlanScope,
+    type ResponsibleState,
     type StoredPlan,
 } from '../domain';
 import { useStoredFilter } from '../useStoredFilter';
@@ -163,13 +165,35 @@ const responsiblesFor = (line: BudgetLine) =>
     line.groupId === undefined ? undefined : responsibles.value.get(line.groupId);
 const groups = computed(() => groupTitles(props.lines));
 
+/** Gibt es für die Kostenstelle jemanden mit Budgetverantwortung? 'unknown', solange es sich nicht sagen lässt. */
+function responsibleState(line: BudgetLine): ResponsibleState {
+    if (line.groupId === undefined) return 'noGroup';
+    const info = responsiblesFor(line);
+    if (!info || hiddenGroups.value.has(line.groupId)) return 'unknown';
+    return info.people.length ? 'ok' : 'noResponsible';
+}
+const missingResponsible = computed(() => {
+    const toPlan = props.lines.filter(line => isToPlan(line, props.scope));
+    const states = toPlan.map(responsibleState);
+    const noGroup = states.filter(state => state === 'noGroup').length;
+    const noResponsible = states.filter(state => state === 'noResponsible').length;
+    return { noGroup, noResponsible, total: noGroup + noResponsible };
+});
+function showMissing(kind: 'missing' | 'noGroup' | 'noResponsible') {
+    filter.value = { ...filter.value, scope: 'toPlan', responsible: kind };
+}
+
 const rows = computed(() =>
     props.lines
         .map(line => {
             const plan = props.plans.get(planKey(props.year, line.number));
             return { line, plan };
         })
-        .filter(({ line, plan }) => matchesFilter(line, plan, filter.value, props.scope, props.year))
+        .filter(
+            ({ line, plan }) =>
+                matchesFilter(line, plan, filter.value, props.scope, props.year) &&
+                matchesResponsible(responsibleState(line), filter.value.responsible),
+        )
         .map(({ line, plan }) => ({
             line,
             plan,
@@ -355,7 +379,38 @@ function exportExcel() {
             <p v-if="importMessage" class="bp-alert" :class="importMessage.kind">{{ importMessage.text }}</p>
         </div>
 
-        <FilterBar v-model="filter" :groups="groups" :shown="rows.length" :total="lines.length" />
+        <div v-if="missingResponsible.total" class="bp-alert warning bp-missing">
+            <span>
+                ⚠️ {{ missingResponsible.total }}
+                {{
+                    missingResponsible.total === 1 ? 'zu planende Kostenstelle hat' : 'zu planende Kostenstellen haben'
+                }}
+                noch keine Budgetverantwortlichen:
+                <span v-if="missingResponsible.noGroup" class="bp-nowrap"
+                    ><button class="bp-link-btn" type="button" @click="showMissing('noGroup')">
+                        {{ missingResponsible.noGroup }} ohne Gruppe</button
+                    ><template v-if="missingResponsible.noResponsible">,</template></span
+                >{{ ' ' }}
+                <button
+                    v-if="missingResponsible.noResponsible"
+                    class="bp-link-btn"
+                    type="button"
+                    @click="showMissing('noResponsible')"
+                >
+                    {{ missingResponsible.noResponsible }} mit Gruppe, aber ohne Budgetverantwortung
+                </button>
+            </span>
+            <button
+                v-if="filter.responsible"
+                class="bp-btn"
+                type="button"
+                @click="filter = { ...filter, responsible: '' }"
+            >
+                Alle anzeigen
+            </button>
+            <button v-else class="bp-btn" type="button" @click="showMissing('missing')">Nur diese anzeigen</button>
+        </div>
+        <FilterBar v-model="filter" :groups="groups" responsible-filter :shown="rows.length" :total="lines.length" />
         <div class="bp-stats">
             <template v-if="totals.expense">
                 <div class="bp-stat">

@@ -3,7 +3,14 @@ import { computed, defineModel, defineProps } from 'vue';
 import { defaultFilter, NO_GROUP, type LineFilter } from '../domain';
 
 const filter = defineModel<LineFilter>({ required: true });
-const props = defineProps<{ groups: string[]; compact?: boolean; shown: number; total: number }>();
+const props = defineProps<{
+    groups: string[];
+    compact?: boolean;
+    shown: number;
+    total: number;
+    /** Filter nach fehlenden Budgetverantwortlichen anbieten (nur Übersicht). */
+    responsibleFilter?: boolean;
+}>();
 
 const active = computed(() => JSON.stringify(filter.value) !== JSON.stringify(defaultFilter()));
 const update = (patch: Partial<LineFilter>) => (filter.value = { ...filter.value, ...patch });
@@ -46,6 +53,19 @@ const update = (patch: Partial<LineFilter>) => (filter.value = { ...filter.value
                 <option value="">Alle Gruppen</option>
                 <option v-for="title in groups" :key="title" :value="title">{{ title }}</option>
                 <option :value="NO_GROUP">Ohne Gruppe</option>
+            </select>
+            <select
+                v-if="props.responsibleFilter"
+                aria-label="Budgetverantwortliche"
+                :value="filter.responsible"
+                @change="
+                    update({ responsible: ($event.target as HTMLSelectElement).value as LineFilter['responsible'] })
+                "
+            >
+                <option value="">Alle Verantwortlichen</option>
+                <option value="missing">Ohne Budgetverantwortliche</option>
+                <option value="noGroup">Ohne Gruppe</option>
+                <option value="noResponsible">Gruppe ohne Budgetverantwortung</option>
             </select>
             <label class="bp-check">
                 <input

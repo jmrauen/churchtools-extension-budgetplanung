@@ -565,7 +565,14 @@ export type LineFilter = {
     group: string;
     scope: 'toPlan' | 'notToPlan' | 'all';
     onlyChanges: boolean;
+    /** Nur in der Übersicht: fehlende Budgetverantwortliche (wird dort ausgewertet, braucht Gruppenmitglieder). */
+    responsible: ResponsibleFilter;
 };
+
+export type ResponsibleFilter = '' | 'missing' | 'noGroup' | 'noResponsible';
+export type ResponsibleState = 'ok' | 'noGroup' | 'noResponsible' | 'unknown';
+export const matchesResponsible = (state: ResponsibleState, filter: ResponsibleFilter) =>
+    !filter || (filter === 'missing' ? state === 'noGroup' || state === 'noResponsible' : state === filter);
 
 export const defaultFilter = (): LineFilter => ({
     search: '',
@@ -573,6 +580,7 @@ export const defaultFilter = (): LineFilter => ({
     group: '',
     scope: 'toPlan',
     onlyChanges: false,
+    responsible: '',
 });
 
 export function matchesFilter(
