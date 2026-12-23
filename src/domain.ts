@@ -482,6 +482,7 @@ export const newId = () =>
 export type PersonInfo = {
     id: number;
     firstName?: string;
+    nickname?: string | null;
     lastName?: string;
     email?: string | null;
     imageUrl?: string | null;
@@ -502,6 +503,8 @@ export type ResponsibleCostCenter = {
 export type ResponsiblePerson = {
     id: number;
     firstName: string;
+    /** Spitzname, sonst Vorname (Anrede in Mails). */
+    nickname: string;
     name: string;
     email: string;
     imageUrl?: string | null;
@@ -538,6 +541,7 @@ export function collectResponsibles(
                 entry = {
                     id: personId,
                     firstName: info.firstName?.trim() ?? '',
+                    nickname: info.nickname?.trim() || info.firstName?.trim() || '',
                     name: `${info.firstName ?? ''} ${info.lastName ?? ''}`.trim() || `Person ${personId}`,
                     email: info.email?.trim() ?? '',
                     imageUrl: info.imageUrl,
@@ -584,7 +588,7 @@ export const decisionsText = (person: Pick<ResponsiblePerson, 'costCenters'>) =>
         )
         .join('\n');
 
-/** Ersetzt {vorname}, {name}, {kostenstellen}, {entscheidungen}, {jahr} und {link} im Mailtext (Groß-/Kleinschreibung egal). */
+/** Ersetzt {spitzname}, {vorname}, {name}, {kostenstellen}, {entscheidungen}, {jahr} und {link} im Mailtext (Groß-/Kleinschreibung egal). */
 export function fillTemplate(text: string, values: Record<string, string>): string {
     return text.replace(/\{(\w+)\}/g, (match, key: string) => values[key.toLowerCase()] ?? match);
 }

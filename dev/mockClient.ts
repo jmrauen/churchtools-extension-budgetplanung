@@ -228,7 +228,7 @@ export const churchtoolsClient = {
         if (path.startsWith('/persons?'))
             return [
                 { id: 1, firstName: 'Demo', lastName: 'Benutzer', email: 'demo@example.org' },
-                { id: 2, firstName: 'Anna', lastName: 'Beispiel', email: 'anna@example.org' },
+                { id: 2, firstName: 'Anna', nickname: 'Anni', lastName: 'Beispiel', email: 'anna@example.org' },
                 { id: 3, firstName: 'Ben', lastName: 'Ohnemail', email: '' },
             ] as T;
         if (!(path in data)) throw new Error(`Demo: keine Daten für ${path}`);

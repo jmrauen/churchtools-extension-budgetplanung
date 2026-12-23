@@ -11,7 +11,7 @@ const statusText = { open: 'noch offen', draft: 'Entwurf', submitted: 'eingereic
 const templates = {
     start: {
         subject: `Budgetplanung ${props.year}`,
-        body: `Hallo {vorname},
+        body: `Hallo {spitzname},
 
 die Budgetplanung für {jahr} hat begonnen. Du bist für folgende Kostenstellen verantwortlich:
 {kostenstellen}
@@ -23,7 +23,7 @@ Vielen Dank!`,
     },
     decisions: {
         subject: `Dein Budget für ${props.year}`,
-        body: `Hallo {vorname},
+        body: `Hallo {spitzname},
 
 vielen Dank für deine Budgetplanung für {jahr}. Das Leitungsteam hat über die Budgets entschieden:
 
@@ -48,6 +48,7 @@ function applyTemplate(key: TemplateKey) {
 }
 
 const valuesFor = (person: ResponsiblePerson) => ({
+    spitzname: person.nickname || person.name,
     vorname: person.firstName || person.name,
     name: person.name,
     jahr: String(props.year),
@@ -112,9 +113,9 @@ async function send() {
         <template v-if="!done">
             <p class="bp-help">
                 Jede Person bekommt eine eigene Mail. Die Platzhalter werden pro Person ersetzt:
-                <code>{vorname}</code>, <code>{name}</code>, <code>{kostenstellen}</code>,
-                <code>{entscheidungen}</code>, <code>{jahr}</code>, <code>{link}</code>. Die Mail wird über ChurchTools
-                in deinem Namen verschickt.
+                <code>{spitzname}</code> (ohne Spitzname der Vorname), <code>{vorname}</code>, <code>{name}</code>,
+                <code>{kostenstellen}</code>, <code>{entscheidungen}</code>, <code>{jahr}</code>, <code>{link}</code>.
+                Die Mail wird über ChurchTools in deinem Namen verschickt.
             </p>
             <p v-if="withoutEmail.length" class="bp-alert warning">
                 Ohne E-Mail-Adresse, bekommen daher keine Mail:

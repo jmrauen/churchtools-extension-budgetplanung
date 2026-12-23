@@ -356,13 +356,14 @@ describe('Budgetverantwortliche', () => {
                 [9, [1]],
             ]),
             new Map([
-                [1, { id: 1, firstName: 'Anna', lastName: 'B', email: 'a@example.org' }],
-                [2, { id: 2, firstName: 'Ben', lastName: 'C', email: null }],
+                [1, { id: 1, firstName: 'Anna', nickname: 'Anni', lastName: 'B', email: 'a@example.org' }],
+                [2, { id: 2, firstName: 'Ben', nickname: ' ', lastName: 'C', email: null }],
             ]),
             plans,
             2027,
         );
         expect(result.map(person => person.name)).toEqual(['Anna B', 'Ben C']);
+        expect(result.map(person => person.nickname)).toEqual(['Anni', 'Ben']);
         expect(result[0]).toMatchObject({ groups: ['KiKi', 'Jugend'], openCount: 1, draftCount: 1, submittedCount: 1 });
         expect(result[1]).toMatchObject({ email: '', costCenters: [{ number: '4000' }, { number: '4010' }] });
     });
