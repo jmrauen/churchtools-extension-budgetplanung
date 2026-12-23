@@ -17,6 +17,8 @@ import Overview from './components/Overview.vue';
 import PlanEditor from './components/PlanEditor.vue';
 import Responsibles from './components/Responsibles.vue';
 import {
+    activeDecision,
+    approvedTotal,
     budgetGroupIds,
     buildBudgetLines,
     canEditCostCenters,
@@ -28,6 +30,7 @@ import {
     planTotal,
     type BudgetLine,
     type PlanScope,
+    type StoredDecision,
     type StoredPlan,
 } from './domain';
 import { usePageTitle } from './pageTitle';
@@ -43,6 +46,7 @@ const invalidPlans = ref(0);
 const user = ref<CurrentUser>({ id: 0 });
 const lines = ref<BudgetLine[]>([]);
 const plans = ref(new Map<string, StoredPlan>());
+const decisions = ref(new Map<string, StoredDecision>());
 const admin = ref(false);
 const scope = ref<PlanScope>({});
 const scopeError = ref('');
@@ -130,6 +134,13 @@ const visibleLines = computed(() => {
 const showList = computed(() => visibleLines.value.length > 1 || !!search.value);
 const selectedLine = computed(() => visibleLines.value.find(line => line.number === selectedNumber.value));
 const planFor = (line: BudgetLine) => plans.value.get(planKey(planYear.value, line.number));
+const decisionFor = (line: BudgetLine) =>
+    activeDecision(planFor(line), decisions.value.get(planKey(planYear.value, line.number)));
+/** In „Meine Kostenstellen“ zählen nur veröffentlichte Entscheidungen, auch für das Finanz-Team. */
+const publishedFor = (line: BudgetLine) => {
+    const decision = decisionFor(line);
+    return decision?.publishedAt ? decision : undefined;
+};
 
 watch(visibleLines, list => {
     if (!list.some(line => line.number === selectedNumber.value)) selectedNumber.value = list[0]?.number;
@@ -164,6 +175,7 @@ async function reloadPlans() {
     try {
         const result = await loadPlans();
         plans.value = result.plans;
+        decisions.value = result.decisions;
         scope.value = result.scope;
         invalidPlans.value = result.invalid;
         settingsHidden.value = result.settingsHidden;
@@ -189,7 +201,19 @@ async function toggleScope(number: string, toPlan: boolean) {
     }
 }
 
+function onDecided(changed: StoredDecision[]) {
+    const next = new Map(decisions.value);
+    for (const decision of changed) next.set(planKey(decision.year, decision.costCenterNumber), decision);
+    decisions.value = next;
+}
+function onUndecided(decision: { year: number; costCenterNumber: string }) {
+    const next = new Map(decisions.value);
+    next.delete(planKey(decision.year, decision.costCenterNumber));
+    decisions.value = next;
+}
+
 function onDeleted(plan: StoredPlan) {
+    onUndecided(plan); // Mit der Planung wird auch ihre Entscheidung gelöscht.
     const next = new Map(plans.value);
     next.delete(planKey(plan.year, plan.costCenterNumber));
     plans.value = next;
@@ -284,8 +308,9 @@ onMounted(load);
             <div v-if="linesError" class="bp-alert error">{{ linesError }}</div>
             <div v-if="settingsHidden" class="bp-alert warning">
                 Welche Kostenstellen zu planen sind, kann mit deinem Zugang nicht gelesen werden. Deshalb erscheinen
-                eventuell auch Kostenstellen, die nicht geplant werden müssen. Finanz-Team: Bitte in ChurchTools unter
-                Rechte für die Kategorie „Budgetplanung – Einstellungen“ das Recht „Daten sehen“ vergeben.
+                eventuell auch Kostenstellen, die nicht geplant werden müssen, und Entscheidungen über dein Budget
+                fehlen. Finanz-Team: Bitte in ChurchTools unter Rechte für die Kategorie „Budgetplanung – Einstellungen“
+                das Recht „Daten sehen“ vergeben.
             </div>
             <div v-if="invalidPlans" class="bp-alert warning">
                 {{ invalidPlans }} gespeicherte Planungseinträge konnten nicht gelesen werden und werden ausgeblendet.
@@ -297,11 +322,13 @@ onMounted(load);
                     v-show="!openedLine"
                     :can-create-fields="canCreateFields"
                     :can-edit-groups="canEditGroups"
+                    :decisions="decisions"
                     :lines="yearLines"
                     :plans="plans"
                     :scope="scope"
                     :user="user"
                     :year="planYear"
+                    @decided="onDecided"
                     @deleted="onDeleted"
                     @group-changed="reloadLines"
                     @imported="onImported"
@@ -331,6 +358,7 @@ onMounted(load);
                         :key="`${openedLine.number}-${planYear}`"
                         :admin="admin"
                         :can-edit-groups="canEditGroups"
+                        :decision="decisionFor(openedLine)"
                         :line="openedLine"
                         manage-scope
                         :plan="planFor(openedLine)"
@@ -338,16 +366,24 @@ onMounted(load);
                         :to-plan="isToPlan(openedLine, scope)"
                         :user="user"
                         :year="planYear"
+                        @decided="onDecided"
                         @deleted="onDeleted"
                         @group-changed="reloadLines"
                         @reload="reloadPlans"
                         @saved="onSaved"
                         @toggle-scope="toggleScope"
+                        @undecided="onUndecided"
                     />
                 </div>
             </template>
 
-            <Responsibles v-else-if="view === 'people'" :lines="toPlanLines" :plans="plans" :year="planYear" />
+            <Responsibles
+                v-else-if="view === 'people'"
+                :decisions="decisions"
+                :lines="toPlanLines"
+                :plans="plans"
+                :year="planYear"
+            />
 
             <div v-else-if="view === 'mine' && !visibleLines.length && !search" class="bp-card bp-empty">
                 <h2>Keine Kostenstellen gefunden</h2>
@@ -426,9 +462,15 @@ onMounted(load);
                             <span v-else class="bp-muted bp-small">Keine Gruppe verknüpft</span>
                             <span class="bp-list-meta">
                                 <span class="bp-muted">
-                                    {{ planFor(line) ? formatCents(planTotal(planFor(line))) : 'noch keine Planung' }}
+                                    <template v-if="publishedFor(line)">
+                                        bewilligt {{ formatCents(approvedTotal(publishedFor(line)!)) }}
+                                    </template>
+                                    <template v-else>{{
+                                        planFor(line) ? formatCents(planTotal(planFor(line))) : 'noch keine Planung'
+                                    }}</template>
                                 </span>
-                                <span class="bp-badge" :class="statusClass(planFor(line))">{{
+                                <span v-if="publishedFor(line)" class="bp-badge decided">Entschieden</span>
+                                <span v-else class="bp-badge" :class="statusClass(planFor(line))">{{
                                     statusLabel(planFor(line))
                                 }}</span>
                             </span>
@@ -443,6 +485,7 @@ onMounted(load);
                         <PlanEditor
                             :key="`${selectedLine.number}-${planYear}`"
                             :admin="admin"
+                            :decision="publishedFor(selectedLine)"
                             :line="selectedLine"
                             :next-line="nextOpenLine"
                             :plan="planFor(selectedLine)"

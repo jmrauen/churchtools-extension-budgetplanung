@@ -252,6 +252,11 @@
     color: var(--bp-success);
 }
 
+.bp-badge.decided {
+    background: var(--bp-primary-soft);
+    color: var(--bp-primary);
+}
+
 .bp-detail-head,
 .bp-section-head {
     display: flex;
@@ -1348,6 +1353,27 @@ th small {
     }
 }
 
+/* ---------- Entscheidungen ---------- */
+.bp-decision .bp-label {
+    margin-top: 12px;
+}
+.bp-decision-input {
+    width: 150px;
+}
+.bp-changed {
+    color: var(--bp-warning);
+    font-weight: 600;
+}
+.bp-decision-reason {
+    margin: 12px 0;
+    padding: 10px 14px;
+    border-left: 3px solid var(--bp-primary);
+    background: #f5f8ff;
+}
+.bp-decision-table {
+    margin-top: 8px;
+}
+
 /* ---------- Import aus ChurchTools ---------- */
 .bp-import {
     display: flex;
@@ -1553,6 +1579,13 @@ th small {
     .bp-history .bp-table th,
     .bp-history .bp-table td {
         padding: 6px 4px;
+    }
+    .bp-decision-table th,
+    .bp-decision-table td {
+        padding: 6px 4px;
+    }
+    .bp-decision-input {
+        width: 112px;
     }
     .bp-history .bp-meter {
         display: none;

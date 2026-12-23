@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+    activeDecision,
+    approvedTotal,
     budgetFieldId,
     budgetGroupIds,
     budgetKind,
     buildBudgetLines,
+    buildDecision,
     collectResponsibles,
+    decisionMatchesPlan,
+    decisionsText,
     defaultFilter,
     exceedsChange,
     fillTemplate,
@@ -19,12 +24,14 @@ import {
     matchesResponsible,
     mergeNotes,
     NO_GROUP,
+    parseDecision,
     parseEuro,
     parsePlan,
     parseSettings,
     planKey,
     plansFromChurchTools,
     planTotal,
+    requestedTotal,
     sortMembersForSelection,
     textToHtml,
     toCsv,
@@ -358,6 +365,61 @@ describe('Budgetverantwortliche', () => {
         expect(result.map(person => person.name)).toEqual(['Anna B', 'Ben C']);
         expect(result[0]).toMatchObject({ groups: ['KiKi', 'Jugend'], openCount: 1, draftCount: 1, submittedCount: 1 });
         expect(result[1]).toMatchObject({ email: '', costCenters: [{ number: '4000' }, { number: '4010' }] });
+    });
+});
+
+describe('Entscheidungen', () => {
+    const plan = parsePlan({
+        year: 2027,
+        costCenterNumber: '4000',
+        status: 'submitted',
+        positions: [
+            { id: 'a', label: 'A', amount: 300000 },
+            { id: 'b', label: 'B', amount: 200000 },
+        ],
+    });
+
+    it('bewilligt ohne Angabe wie beantragt und lässt den Wunsch unverändert', () => {
+        expect(approvedTotal(buildDecision(plan))).toBe(500000);
+        const decision = buildDecision(plan, new Map([['b', 0]]), ' Grund ');
+        expect([requestedTotal(decision), approvedTotal(decision), decision.reason]).toEqual([500000, 300000, 'Grund']);
+        expect(planTotal(plan)).toBe(500000);
+    });
+
+    it('erkennt, wenn der Wunsch nach der Entscheidung geändert wurde', () => {
+        const decision = buildDecision(plan, new Map([['a', 1]]));
+        expect(decisionMatchesPlan(plan, decision)).toBe(true);
+        expect(decisionMatchesPlan({ ...plan, positions: plan.positions.slice(1) }, decision)).toBe(false);
+        const changed = plan.positions.map(position => ({ ...position, amount: 5 }));
+        expect(decisionMatchesPlan({ ...plan, positions: changed }, decision)).toBe(false);
+        expect(activeDecision({ ...plan, status: 'draft' }, decision)).toBeUndefined();
+    });
+
+    it('liest gespeicherte Entscheidungen und lehnt ungültige Beträge ab', () => {
+        const decision = buildDecision(plan);
+        expect(parseDecision(JSON.parse(JSON.stringify(decision)))).toEqual(decision);
+        expect(() => parseDecision({ ...decision, positions: [{ id: 'a', requested: 1 }] })).toThrow();
+    });
+
+    it('nennt in der Mail nur veröffentlichte Entscheidungen', () => {
+        const line = { number: '4000', name: 'KiKi', responsible: false, groupId: 8, history: [] };
+        const text = (publishedAt?: string) =>
+            decisionsText(
+                collectResponsibles(
+                    [line],
+                    new Map([[8, [1]]]),
+                    new Map([[1, { id: 1, firstName: 'Anna' }]]),
+                    new Map([['2027:4000', plan]]),
+                    2027,
+                    new Map([
+                        ['2027:4000', { ...buildDecision(plan, new Map([['b', 120000]]), 'Grund'), publishedAt }],
+                    ]),
+                )[0],
+            );
+        expect(text()).toBe('');
+        expect(text('2026-12-23').replace(/\u00a0/g, ' ')).toBe(
+            '– 4000 KiKi: beantragt 5.000,00 €, bewilligt 4.200,00 €\n   Begründung: Grund',
+        );
     });
 });
 

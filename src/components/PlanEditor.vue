@@ -15,10 +15,13 @@ import {
     type BudgetLine,
     type Plan,
     type PlanStatus,
+    type StoredDecision,
     type StoredPlan,
 } from '../domain';
 import Avatar from './Avatar.vue';
 import Confetti from './Confetti.vue';
+import DecisionEditor from './DecisionEditor.vue';
+import DecisionResult from './DecisionResult.vue';
 import DeletePlanButton from './DeletePlanButton.vue';
 import GroupPicker from './GroupPicker.vue';
 
@@ -26,6 +29,8 @@ const props = defineProps<{
     line: BudgetLine;
     year: number;
     plan?: StoredPlan;
+    /** Entscheidung; außerhalb der Übersicht nur, wenn sie veröffentlicht ist. */
+    decision?: StoredDecision;
     user: CurrentUser;
     admin: boolean;
     readonly: boolean;
@@ -42,6 +47,8 @@ const emit = defineEmits<{
     deleted: [plan: StoredPlan];
     toggleScope: [number: string, toPlan: boolean];
     groupChanged: [];
+    decided: [decisions: StoredDecision[]];
+    undecided: [decision: StoredDecision];
     next: [];
 }>();
 
@@ -56,7 +63,18 @@ const toRows = (plan?: Plan): Row[] =>
     }));
 
 const emptyRow = (): Row => ({ id: newId(), label: '', amountText: '', comment: '' });
-const canEdit = () => !(props.readonly || (props.plan?.status === 'submitted' && !props.admin));
+// Eingereichte Wünsche ändert nur das Finanz-Team in der Übersicht, bewusst freigeschaltet und nur ohne Entscheidung.
+const editingRequest = ref(false);
+const canUnlock = computed(
+    () =>
+        !props.readonly && props.admin && !!props.manageScope && props.plan?.status === 'submitted' && !props.decision,
+);
+const canEdit = () =>
+    !props.readonly && (props.plan?.status !== 'submitted' || (canUnlock.value && editingRequest.value));
+function cancelRequestEdit() {
+    editingRequest.value = false;
+    rows.value = initialRows(props.plan);
+}
 // Ohne Positionen gleich eine leere Zeile zeigen, damit klar ist, wo man etwas einträgt.
 const initialRows = (plan?: Plan) => {
     const list = toRows(plan);
@@ -98,7 +116,8 @@ const total = computed(() =>
 const hasAmounts = computed(() => rows.value.some(row => (parseEuro(row.amountText) ?? 0) !== 0));
 const filled = (list: Row[]) => list.filter(row => row.label.trim() || row.amountText.trim() || row.comment.trim());
 const dirty = computed(() => JSON.stringify(filled(toRows(props.plan))) !== JSON.stringify(filled(rows.value)));
-const locked = computed(() => props.readonly || (status.value === 'submitted' && !props.admin));
+const locked = computed(() => !canEdit());
+const showResult = computed(() => !!props.plan && !!props.decision?.publishedAt && !props.manageScope);
 
 const difference = computed(() => (reference.value?.budget != null ? total.value - reference.value.budget : null));
 const bigChange = computed(
@@ -154,6 +173,7 @@ async function save(nextStatus: PlanStatus = status.value) {
     try {
         const saved = await savePlan(buildPlan(nextStatus), baseUpdatedAt.value, props.user);
         baseUpdatedAt.value = saved.updatedAt;
+        editingRequest.value = false;
         rows.value = initialRows(saved);
         emit('saved', saved);
         if (firstSubmit) {
@@ -239,7 +259,8 @@ async function removeNote(noteId: string) {
                         </p>
                     </div>
                 </div>
-                <span class="bp-badge" :class="plan ? plan.status : 'open'">
+                <span v-if="showResult" class="bp-badge decided">Entschieden</span>
+                <span v-else class="bp-badge" :class="plan ? plan.status : 'open'">
                     {{ !plan ? 'Offen' : plan.status === 'submitted' ? 'Eingereicht' : 'Entwurf' }}
                 </span>
             </div>
@@ -259,7 +280,8 @@ async function removeNote(noteId: string) {
             </p>
 
             <Confetti ref="confetti" />
-            <div v-if="thanks && status === 'submitted'" class="bp-thanks" role="status">
+            <DecisionResult v-if="showResult" :decision="decision!" :plan="plan!" :year="year" />
+            <div v-else-if="thanks && status === 'submitted'" class="bp-thanks" role="status">
                 <div aria-hidden="true" class="bp-thanks-emoji">🎉</div>
                 <div>
                     <h3>Vielen Dank{{ user.firstName ? `, ${user.firstName}` : '' }}!</h3>
@@ -282,11 +304,24 @@ async function removeNote(noteId: string) {
                 <div aria-hidden="true" class="bp-thanks-emoji">✅</div>
                 <p>
                     <strong>Eingereicht – danke!</strong>
-                    <template v-if="locked">
+                    <template v-if="!admin">
                         Die Planung liegt beim Finanz-Team; ändern kann sie nur noch das Finanz-Team. Hinweise und
                         Rückfragen kannst du unten als Notiz ergänzen.
                     </template>
-                    <template v-else> Als Finanz-Team kannst du sie trotzdem noch anpassen.</template>
+                    <template v-else-if="!manageScope">
+                        Als Finanz-Team kannst du in der Übersicht darüber entscheiden.
+                    </template>
+                    <template v-else>
+                        Die Entscheidung des Leitungsteams trägst du unten ein, der Wunsch bleibt dabei erhalten.
+                    </template>
+                    <button
+                        v-if="canUnlock && !editingRequest"
+                        class="bp-link-btn"
+                        type="button"
+                        @click="editingRequest = true"
+                    >
+                        Wunsch selbst ändern
+                    </button>
                     <button v-if="nextLine" class="bp-link-btn" type="button" @click="emit('next')">
                         Weiter mit {{ nextLine.number }} {{ nextLine.name }} →
                     </button>
@@ -294,7 +329,7 @@ async function removeNote(noteId: string) {
             </div>
 
             <!-- Alles in einem Bereich: Positionen, Summe, Einreichen -->
-            <div class="bp-plan-box" :class="{ 'bp-step-edit': !locked }">
+            <div v-if="!showResult" class="bp-plan-box" :class="{ 'bp-step-edit': !locked }">
                 <p v-if="!locked" class="bp-plan-intro">
                     Trage <strong>pro Zweck eine Zeile</strong> ein: wofür und wie viel Euro, z. B. Material,
                     Veranstaltungen oder Anschaffungen.
@@ -403,6 +438,9 @@ async function removeNote(noteId: string) {
                             <button class="bp-btn" :disabled="saving" type="button" @click="save('draft')">
                                 Zurück auf Entwurf setzen
                             </button>
+                            <button class="bp-btn" :disabled="saving" type="button" @click="cancelRequestEdit">
+                                Abbrechen
+                            </button>
                         </template>
                     </div>
                     <p v-if="status !== 'submitted'" class="bp-muted bp-small bp-actions-hint">
@@ -429,6 +467,16 @@ async function removeNote(noteId: string) {
                 <DeletePlanButton v-if="plan" label="Planung löschen" :plan="plan" @deleted="emit('deleted', $event)" />
             </div>
         </div>
+
+        <DecisionEditor
+            v-if="manageScope && admin && !readonly && plan?.status === 'submitted' && !editingRequest"
+            :decision="decision"
+            :plan="plan"
+            :user="user"
+            @deleted="emit('undecided', $event)"
+            @reload="emit('reload')"
+            @saved="emit('decided', [$event])"
+        />
 
         <!-- Notizen -->
         <div class="bp-card">

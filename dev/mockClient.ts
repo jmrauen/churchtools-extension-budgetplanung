@@ -90,6 +90,32 @@ const values: Value[] = [
             },
         ]),
     },
+    {
+        id: 5,
+        dataCategoryId: 1,
+        value: plan('4010', 'Abenteurer', 'submitted', [
+            { label: 'Material Gruppenstunden', amount: 30000 },
+            { label: 'Zeltlager', amount: 25000, comment: 'Zuschuss für 12 Kinder' },
+        ]),
+    },
+    {
+        id: 6,
+        dataCategoryId: 2,
+        value: JSON.stringify({
+            kind: 'decision',
+            schema: 1,
+            year: Y + 1,
+            costCenterNumber: '4010',
+            positions: [
+                { id: 'p-4010-0', label: 'Material Gruppenstunden', requested: 30000, approved: 30000 },
+                { id: 'p-4010-1', label: 'Zeltlager', requested: 25000, approved: 15000 },
+            ],
+            reason: 'Beim Zeltlager rechnen wir mit einem Zuschuss der Stadt.',
+            publishedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            updatedByName: 'Demo Benutzer',
+        }),
+    },
 ];
 let nextId = values.length + 1;
 
@@ -184,7 +210,10 @@ const data: Record<string, unknown> = {
         meta: { total: 2, page: 1, limit: 100 },
     },
     '/custommodules/budgetplanung': { id: 1 },
-    '/custommodules/1/customdatacategories': [{ id: 1, shorty: 'budgetplans', name: 'Budgetplanungen' }],
+    '/custommodules/1/customdatacategories': [
+        { id: 1, shorty: 'budgetplans', name: 'Budgetplanungen' },
+        { id: 2, shorty: 'budgetsettings', name: 'Budgetplanung – Einstellungen' },
+    ],
 };
 
 const idFromPath = (path: string) => Number(path.split('/').pop());

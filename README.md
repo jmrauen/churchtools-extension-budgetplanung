@@ -51,6 +51,12 @@ als dieselbe Nummer). Als Vergleichswert dient das jüngste vorhandene Budgetjah
 - Planung für das kommende Jahr (wählbar: aktuelles Jahr bis +2) mit Positionen, Beträgen und Begründungen
 - „Budget übernehmen" als Startwert, Summe und Veränderung zum Vergleichsjahr
 - Planung einreichen; eingereichte Planungen sind für Budgetverantwortliche gesperrt
+- Entscheidungen des Leitungsteams: In der Übersicht öffnet das Finanz-Team eine eingereichte Kostenstelle und trägt je
+  Position den bewilligten Betrag sowie eine Begründung ein. Der Wunsch bleibt unverändert. Alle übrigen Planungen lassen
+  sich gesammelt „wie beantragt“ bewilligen. Budgetverantwortliche sehen Entscheidungen erst nach „veröffentlichen“ in der
+  Übersicht; spätere Änderungen sehen sie sofort. Übersicht und Excel-Export zeigen beantragt, bewilligt und Differenz.
+- Eingereichte Wünsche ändert das Finanz-Team nur in der Übersicht über „Wunsch selbst ändern“ und nur, solange es keine
+  Entscheidung gibt
 - Notizen zur Planung mit Autor und Zeitpunkt; eigene Notizen können gelöscht werden
 - Überall erscheinen nur Kostenstellen, die es im Jahr vor dem Planungsjahr gibt (für 2027 also die aus 2026).
   Fehlt diese Periode noch, gilt das jüngste frühere Jahr.
@@ -73,7 +79,9 @@ als dieselbe Nummer). Als Vergleichswert dient das jüngste vorhandene Budgetjah
 - Ansicht „Verantwortliche“: alle Budgetverantwortlichen der zu planenden Kostenstellen, die die Extension öffnen
   dürfen („Budgetplanung“ sehen), mit Planungsstand,
   Auswahl und E-Mail-Versand über ChurchTools. Jede Person bekommt eine eigene Mail; Platzhalter `{vorname}`,
-  `{name}`, `{kostenstellen}`, `{jahr}` und `{link}` werden pro Person ersetzt. Nur mit dem globalen Recht
+  `{name}`, `{kostenstellen}`, `{entscheidungen}`, `{jahr}` und `{link}` werden pro Person ersetzt. Es gibt Vorlagen für
+  den Planungsstart und die Entscheidungen; mit `{entscheidungen}` geht die Mail nur an Personen mit veröffentlichter
+  Entscheidung. Nur mit dem globalen Recht
   „Personen administrieren“ lässt sich prüfen, wer „Budgetplanung“ sehen darf. Fehlt es, zeigen Übersicht und
   „Verantwortliche“ alle mit Haken und einen Hinweis statt eines Fehlers.
 - Gruppen zu Kostenstellen zuordnen (Stift neben der Gruppe in der Übersicht und in der geöffneten Kostenstelle),
@@ -99,6 +107,10 @@ Andernfalls legt ein Administrator die Extension einmal selbst auf.
 Beim Speichern wird der aktuelle Stand jeweils frisch geladen. Notizen verschiedener Personen werden
 zusammengeführt. Haben zwei Personen gleichzeitig die Positionen geändert, erscheint ein Konflikthinweis
 und der aktuelle Stand wird geladen.
+
+Entscheidungen liegen in der Kategorie „Budgetplanung – Einstellungen“ (`kind: decision`), je Kostenstelle und Jahr ein
+Datensatz. So können Budgetverantwortliche sie nicht ändern. Noch nicht veröffentlichte Entscheidungen blendet die App
+aus; mit dem Leserecht auf die Kategorie sind sie über die API technisch aber abrufbar.
 
 ## Berechtigungen einrichten
 
@@ -149,6 +161,8 @@ npm run deploy  # erstellt releases/churchtools-extension-budgetplanung-v<versio
 - `src/pageTitle.ts`: Titel des Browserfensters
 - `src/api.ts`: ChurchTools-API und Speicherung im Custom Module
 - `src/App.vue`: Layout, Kostenstellenliste, Ansichten
+- `src/components/DecisionEditor.vue`, `DecisionPanel.vue`, `DecisionResult.vue`: Entscheidung erfassen, gesammelt
+  bewilligen und veröffentlichen, Ergebnis für Budgetverantwortliche
 - `src/components/PlanEditor.vue`: Budgetverlauf, Planungspositionen, Notizen
 - `src/components/Overview.vue`: Übersicht und Excel/CSV-Export für das Finanz-Team
 - `tests/domain.test.ts`: Tests der Fachlogik

@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, defineEmits, defineProps, ref } from 'vue';
 import { errorMessage, extensionUrl, sendMail } from '../api';
-import { fillTemplate, textToHtml, type ResponsiblePerson } from '../domain';
+import { decisionsText, fillTemplate, textToHtml, type ResponsiblePerson } from '../domain';
 
 const props = defineProps<{ recipients: ResponsiblePerson[]; year: number }>();
 const emit = defineEmits<{ close: [] }>();
 
 const statusText = { open: 'noch offen', draft: 'Entwurf', submitted: 'eingereicht' } as const;
 
-const subject = ref(`Budgetplanung ${props.year}`);
-const body = ref(
-    `Hallo {vorname},
+const templates = {
+    start: {
+        subject: `Budgetplanung ${props.year}`,
+        body: `Hallo {vorname},
 
 die Budgetplanung für {jahr} hat begonnen. Du bist für folgende Kostenstellen verantwortlich:
 {kostenstellen}
@@ -19,7 +20,32 @@ Bitte trage deine Planung ein und reiche sie ein:
 {link}
 
 Vielen Dank!`,
-);
+    },
+    decisions: {
+        subject: `Dein Budget für ${props.year}`,
+        body: `Hallo {vorname},
+
+vielen Dank für deine Budgetplanung für {jahr}. Das Leitungsteam hat über die Budgets entschieden:
+
+{entscheidungen}
+
+Die Einzelheiten findest du hier:
+{link}
+
+Bei Fragen melde dich gern.`,
+    },
+};
+type TemplateKey = keyof typeof templates;
+const hasDecision = (person: ResponsiblePerson) => person.costCenters.some(center => center.decision);
+const template = ref<TemplateKey>(props.recipients.some(hasDecision) ? 'decisions' : 'start');
+const subject = ref(templates[template.value].subject);
+const body = ref(templates[template.value].body);
+function applyTemplate(key: TemplateKey) {
+    template.value = key;
+    subject.value = templates[key].subject;
+    body.value = templates[key].body;
+    confirming.value = false;
+}
 
 const valuesFor = (person: ResponsiblePerson) => ({
     vorname: person.firstName || person.name,
@@ -29,9 +55,17 @@ const valuesFor = (person: ResponsiblePerson) => ({
     kostenstellen: person.costCenters
         .map(center => `– ${center.number} ${center.name} (${statusText[center.status]})`)
         .join('\n'),
+    entscheidungen: decisionsText(person),
 });
 
-const withEmail = computed(() => props.recipients.filter(person => person.email));
+// Mit {entscheidungen} im Text nur an Personen, für die es eine veröffentlichte Entscheidung gibt.
+const aboutDecisions = computed(() => /\{entscheidungen\}/i.test(subject.value + body.value));
+const withEmail = computed(() =>
+    props.recipients.filter(person => person.email && (!aboutDecisions.value || hasDecision(person))),
+);
+const withoutDecision = computed(() =>
+    aboutDecisions.value ? props.recipients.filter(person => person.email && !hasDecision(person)) : [],
+);
 const withoutEmail = computed(() => props.recipients.filter(person => !person.email));
 const previewPerson = computed(() => withEmail.value[0]);
 const preview = computed(() => (previewPerson.value ? fillTemplate(body.value, valuesFor(previewPerson.value)) : ''));
@@ -78,16 +112,32 @@ async function send() {
         <template v-if="!done">
             <p class="bp-help">
                 Jede Person bekommt eine eigene Mail. Die Platzhalter werden pro Person ersetzt:
-                <code>{vorname}</code>, <code>{name}</code>, <code>{kostenstellen}</code>, <code>{jahr}</code>,
-                <code>{link}</code>. Die Mail wird über ChurchTools in deinem Namen verschickt.
+                <code>{vorname}</code>, <code>{name}</code>, <code>{kostenstellen}</code>,
+                <code>{entscheidungen}</code>, <code>{jahr}</code>, <code>{link}</code>. Die Mail wird über ChurchTools
+                in deinem Namen verschickt.
             </p>
             <p v-if="withoutEmail.length" class="bp-alert warning">
                 Ohne E-Mail-Adresse, bekommen daher keine Mail:
                 {{ withoutEmail.map(person => person.name).join(', ') }}
             </p>
+            <p v-if="withoutDecision.length" class="bp-alert warning">
+                Ohne veröffentlichte Entscheidung, bekommen daher keine Mail:
+                {{ withoutDecision.map(person => person.name).join(', ') }}
+            </p>
 
             <div class="bp-mail-grid">
                 <div class="bp-mail-form">
+                    <label class="bp-label">
+                        Vorlage
+                        <select
+                            :disabled="sending"
+                            :value="template"
+                            @change="applyTemplate(($event.target as HTMLSelectElement).value as TemplateKey)"
+                        >
+                            <option value="start">Planung starten</option>
+                            <option value="decisions">Entscheidungen mitteilen</option>
+                        </select>
+                    </label>
                     <label class="bp-label">
                         Betreff
                         <input v-model="subject" :disabled="sending" />

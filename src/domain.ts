@@ -354,6 +354,87 @@ export function mergeNotes(current: PlanNote[], incoming: PlanNote[], removedIds
     return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+// ---------- Entscheidungen des Leitungsteams ----------
+
+/** `requested` hält den Wunsch zum Zeitpunkt der Entscheidung fest. */
+export type DecisionPosition = { id: string; label: string; requested: number; approved: number };
+
+/**
+ * Entscheidung zu einer eingereichten Planung. Liegt getrennt von der Planung (Kategorie der Einstellungen, nur vom
+ * Finanz-Team beschreibbar), damit der Wunsch unverändert bleibt. Ohne `publishedAt` nur für das Finanz-Team sichtbar.
+ */
+export type Decision = {
+    kind: 'decision';
+    schema: 1;
+    year: number;
+    costCenterNumber: string;
+    positions: DecisionPosition[];
+    reason: string;
+    publishedAt?: string;
+    updatedAt?: string;
+    updatedByName?: string;
+};
+export type StoredDecision = Decision & { valueId: number };
+
+export const isDecision = (raw: unknown): boolean =>
+    !!raw && typeof raw === 'object' && (raw as { kind?: unknown }).kind === 'decision';
+
+export function parseDecision(raw: unknown): Decision {
+    const data = raw as Partial<Decision>;
+    if (!isDecision(raw) || !Number.isInteger(data.year) || typeof data.costCenterNumber !== 'string')
+        throw new Error('Ungültige Entscheidung.');
+    const positions = Array.isArray(data.positions) ? data.positions : [];
+    if (positions.some(p => !p || !Number.isInteger(p.requested) || !Number.isInteger(p.approved)))
+        throw new Error('Entscheidung mit ungültigem Betrag.');
+    return {
+        kind: 'decision',
+        schema: 1,
+        year: data.year!,
+        costCenterNumber: data.costCenterNumber,
+        positions: positions.map(p => ({
+            id: String(p.id),
+            label: String(p.label ?? ''),
+            requested: p.requested,
+            approved: p.approved,
+        })),
+        reason: String(data.reason ?? ''),
+        publishedAt: data.publishedAt,
+        updatedAt: data.updatedAt,
+        updatedByName: data.updatedByName,
+    };
+}
+
+/** Entscheidung zur Planung. Positionen ohne Eintrag in `approved` gelten als bewilligt wie beantragt. */
+export const buildDecision = (plan: Plan, approved: Map<string, number> = new Map(), reason = ''): Decision => ({
+    kind: 'decision',
+    schema: 1,
+    year: plan.year,
+    costCenterNumber: plan.costCenterNumber,
+    positions: plan.positions.map(position => ({
+        id: position.id,
+        label: position.label,
+        requested: position.amount,
+        approved: approved.get(position.id) ?? position.amount,
+    })),
+    reason: reason.trim(),
+});
+
+export const approvedTotal = (decision: Pick<Decision, 'positions'>) =>
+    decision.positions.reduce((sum, position) => sum + position.approved, 0);
+export const requestedTotal = (decision: Pick<Decision, 'positions'>) =>
+    decision.positions.reduce((sum, position) => sum + position.requested, 0);
+
+/** Eine Entscheidung zählt nur, solange die Planung eingereicht ist. */
+export const activeDecision = <T extends Decision>(plan: Plan | undefined, decision: T | undefined): T | undefined =>
+    plan?.status === 'submitted' ? decision : undefined;
+
+/** Beruht die Entscheidung noch auf dem aktuellen Wunsch? */
+export const decisionMatchesPlan = (plan: Plan, decision: Decision) =>
+    plan.positions.length === decision.positions.length &&
+    plan.positions.every(position =>
+        decision.positions.some(item => item.id === position.id && item.requested === position.amount),
+    );
+
 // ---------- Formatierung ----------
 
 const euro = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
@@ -416,6 +497,8 @@ export type ResponsibleCostCenter = {
     groupInitials?: string;
     groupColor?: string;
     status: PlanStatus | 'open';
+    /** Nur veröffentlichte Entscheidungen. */
+    decision?: Decision;
 };
 
 export type ResponsiblePerson = {
@@ -441,11 +524,14 @@ export function collectResponsibles(
     persons: Map<number, PersonInfo>,
     plans: Map<string, Plan>,
     year: number,
+    decisions: Map<string, Decision> = new Map(),
 ): ResponsiblePerson[] {
     const byPerson = new Map<number, ResponsiblePerson>();
     for (const line of lines) {
         if (line.groupId === undefined) continue;
-        const status = plans.get(planKey(year, line.number))?.status ?? 'open';
+        const key = planKey(year, line.number);
+        const status = plans.get(key)?.status ?? 'open';
+        const decision = activeDecision(plans.get(key), decisions.get(key));
         for (const personId of groupPersons.get(line.groupId) ?? []) {
             const info = persons.get(personId);
             if (!info) continue;
@@ -475,6 +561,7 @@ export function collectResponsibles(
                 groupInitials: line.groupInitials,
                 groupColor: line.groupColor,
                 status,
+                decision: decision?.publishedAt ? decision : undefined,
             });
             if (line.groupTitle && !entry.groups.includes(line.groupTitle)) entry.groups.push(line.groupTitle);
             if (status === 'open') entry.openCount += 1;
@@ -485,7 +572,21 @@ export function collectResponsibles(
     return [...byPerson.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
 }
 
-/** Ersetzt {vorname}, {name}, {kostenstellen}, {jahr} und {link} im Mailtext (Groß-/Kleinschreibung egal). */
+/** Mailtext zu den veröffentlichten Entscheidungen einer Person (Platzhalter {entscheidungen}). */
+export const decisionsText = (person: Pick<ResponsiblePerson, 'costCenters'>) =>
+    person.costCenters
+        .flatMap(({ number, name, decision }) =>
+            decision
+                ? [
+                      `– ${number} ${name}: beantragt ${formatCents(requestedTotal(decision))}, ` +
+                          `bewilligt ${formatCents(approvedTotal(decision))}` +
+                          (decision.reason ? `\n   Begründung: ${decision.reason}` : ''),
+                  ]
+                : [],
+        )
+        .join('\n');
+
+/** Ersetzt {vorname}, {name}, {kostenstellen}, {entscheidungen}, {jahr} und {link} im Mailtext (Groß-/Kleinschreibung egal). */
 export function fillTemplate(text: string, values: Record<string, string>): string {
     return text.replace(/\{(\w+)\}/g, (match, key: string) => values[key.toLowerCase()] ?? match);
 }

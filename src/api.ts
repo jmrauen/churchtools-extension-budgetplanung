@@ -1,19 +1,25 @@
 import { churchtoolsClient } from '@churchtools/churchtools-client';
 import {
+    activeDecision,
     BUDGET_FIELD_NAME,
     budgetFieldId,
+    buildDecision,
+    decisionMatchesPlan,
     hasBudgetField,
     isBudgetResponsible,
+    isDecision,
     isSettings,
     isSettingsMarker,
     mergeNotes,
     newId,
+    parseDecision,
     parsePlan,
     parseSettings,
     planKey,
     SETTINGS_MARKER,
     type AccountingPeriod,
     type CostCenter,
+    type Decision,
     type GlobalFinancePermissions,
     type GroupMembership,
     type GroupRole,
@@ -21,6 +27,7 @@ import {
     type Plan,
     type PlanNote,
     type Settings,
+    type StoredDecision,
     type StoredPlan,
 } from './domain';
 
@@ -168,17 +175,51 @@ async function settingsTarget(create: boolean) {
     return category ? { moduleId, categoryId: category.id } : undefined;
 }
 
-async function fetchSettings(target: { moduleId: number; categoryId: number }): Promise<StoredSettings | undefined> {
+/** Inhalt der Einstellungs-Kategorie: „zu planen“ und die Entscheidungen des Leitungsteams. */
+async function fetchSettings(target: { moduleId: number; categoryId: number }) {
     const rows = await churchtoolsClient.get<Value[]>(valuesPath(target));
+    let settings: StoredSettings | undefined;
+    const decisions = new Map<string, StoredDecision>();
+    let invalid = 0;
     for (const row of rows) {
         try {
             const raw: unknown = JSON.parse(row.value ?? '{}');
-            if (isSettings(raw)) return { ...parseSettings(raw), valueId: row.id };
+            if (isSettings(raw)) settings ??= { ...parseSettings(raw), valueId: row.id };
+            else if (isDecision(raw)) {
+                const decision = parseDecision(raw);
+                decisions.set(planKey(decision.year, decision.costCenterNumber), { ...decision, valueId: row.id });
+            }
         } catch {
-            // ungültige Zeile ignorieren
+            invalid += 1;
         }
     }
-    return undefined;
+    return { settings, decisions, invalid };
+}
+
+/**
+ * Einstellungs-Kategorie zum Schreiben. Übernimmt eine ältere Einstellung aus der Planungs-Kategorie, denn sobald es
+ * die eigene Kategorie gibt, zählt nur noch sie.
+ */
+async function writableSettings() {
+    const target = await settingsTarget(true);
+    if (!target) throw new Error('Die Kategorie für Einstellungen konnte nicht angelegt werden.');
+    const plansTarget = await getStorage();
+    const [content, rows] = await Promise.all([fetchSettings(target), fetchRows()]);
+    if (!content.settings && rows.settings.valueId) {
+        const { valueId, ...legacy } = rows.settings;
+        const created = await churchtoolsClient.post<Value>(valuesPath(target), {
+            dataCategoryId: target.categoryId,
+            value: JSON.stringify(legacy),
+        });
+        await churchtoolsClient.deleteApi(`${valuesPath(plansTarget)}/${valueId}`);
+        content.settings = { ...legacy, valueId: created.id };
+    }
+    if (!rows.settingsMoved)
+        await churchtoolsClient.post(valuesPath(plansTarget), {
+            dataCategoryId: plansTarget.categoryId,
+            value: JSON.stringify(SETTINGS_MARKER),
+        });
+    return { target, settings: content.settings, decisions: content.decisions, plans: rows.plans };
 }
 
 export async function loadPlans() {
@@ -188,27 +229,24 @@ export async function loadPlans() {
     const target = await settingsTarget(false);
     // Merker vorhanden, Kategorie aber unsichtbar: Leserecht auf die Einstellungen fehlt.
     const settingsHidden = !target && settingsMoved;
-    const settings = target ? await fetchSettings(target) : settingsHidden ? undefined : legacy;
+    const content = target ? await fetchSettings(target) : undefined;
+    const settings = target ? content?.settings : settingsHidden ? undefined : legacy;
     return {
         plans: new Map(plans.map(plan => [planKey(plan.year, plan.costCenterNumber), plan])),
+        decisions: content?.decisions ?? new Map<string, StoredDecision>(),
         scope: settings?.scope ?? {},
-        invalid,
+        invalid: invalid + (content?.invalid ?? 0),
         settingsHidden,
     };
 }
 
 /**
  * Legt fest, ob eine Kostenstelle zu planen ist (nur Finanz-Team). Liest vorher frisch, damit parallele Änderungen
- * erhalten bleiben. Übernimmt beim ersten Mal eine ältere Einstellung aus der Planungs-Kategorie und entfernt sie dort.
+ * erhalten bleiben.
  */
 export async function setToPlan(costCenterNumber: string, toPlan: boolean, user: CurrentUser) {
-    const target = await settingsTarget(true);
-    if (!target) throw new Error('Die Kategorie für Einstellungen konnte nicht angelegt werden.');
-    const existing = await fetchSettings(target);
-    const plansTarget = await getStorage();
-    const rows = await fetchRows();
-    const legacy = existing ? undefined : rows.settings;
-    const { valueId, ...current } = existing ?? { ...(legacy ?? parseSettings({})), valueId: undefined };
+    const { target, settings } = await writableSettings();
+    const { valueId, ...current } = settings ?? { ...parseSettings({}), valueId: undefined };
     const next: Settings = {
         ...current,
         scope: { ...current.scope, [costCenterNumber]: toPlan },
@@ -218,12 +256,6 @@ export async function setToPlan(costCenterNumber: string, toPlan: boolean, user:
     const body = { dataCategoryId: target.categoryId, value: JSON.stringify(next) };
     if (valueId) await churchtoolsClient.put(`${valuesPath(target)}/${valueId}`, { id: valueId, ...body });
     else await churchtoolsClient.post(valuesPath(target), body);
-    if (legacy?.valueId) await churchtoolsClient.deleteApi(`${valuesPath(plansTarget)}/${legacy.valueId}`);
-    if (!rows.settingsMoved)
-        await churchtoolsClient.post(valuesPath(plansTarget), {
-            dataCategoryId: plansTarget.categoryId,
-            value: JSON.stringify(SETTINGS_MARKER),
-        });
     return next.scope;
 }
 
@@ -313,9 +345,102 @@ export function deleteNote(template: Plan, noteId: string) {
     return mutatePlan(template, current => ({ ...current, notes: mergeNotes(current.notes, [], [noteId]) }));
 }
 
-/** Löscht eine Planung samt Notizen endgültig (nur für das Finanz-Team vorgesehen). */
+// ---------- Entscheidungen des Leitungsteams (nur Finanz-Team) ----------
+
+type Target = { moduleId: number; categoryId: number };
+
+async function writeDecision(
+    target: Target,
+    decision: Decision,
+    valueId: number | undefined,
+    user: CurrentUser,
+): Promise<StoredDecision> {
+    const next: Decision = { ...decision, updatedAt: new Date().toISOString(), updatedByName: displayName(user) };
+    const body = { dataCategoryId: target.categoryId, value: JSON.stringify(next) };
+    if (valueId) {
+        await churchtoolsClient.put(`${valuesPath(target)}/${valueId}`, { id: valueId, ...body });
+        return { ...next, valueId };
+    }
+    const created = await churchtoolsClient.post<Value>(valuesPath(target), body);
+    return { ...next, valueId: created.id };
+}
+
+/** Speichert eine Entscheidung. Eine bereits veröffentlichte bleibt veröffentlicht. */
+export async function saveDecision(decision: Decision, baseUpdatedAt: string | undefined, user: CurrentUser) {
+    const { target, decisions, plans } = await writableSettings();
+    const key = planKey(decision.year, decision.costCenterNumber);
+    const existing = decisions.get(key);
+    const plan = plans.find(item => planKey(item.year, item.costCenterNumber) === key);
+    // Weder eine fremde Entscheidung überschreiben noch über einen veralteten Wunsch entscheiden.
+    if (
+        existing?.updatedAt !== baseUpdatedAt ||
+        !activeDecision(plan, decision) ||
+        !decisionMatchesPlan(plan!, decision)
+    )
+        throw new ConflictError();
+    return writeDecision(target, { ...decision, publishedAt: existing?.publishedAt }, existing?.valueId, user);
+}
+
+export async function deleteDecision(decision: StoredDecision) {
+    const target = await settingsTarget(false);
+    if (target) await churchtoolsClient.deleteApi(`${valuesPath(target)}/${decision.valueId}`);
+}
+
+export type BulkResult = { changed: StoredDecision[]; failed: string[] };
+
+async function writeMany(
+    target: Target,
+    items: { decision: Decision; valueId?: number }[],
+    user: CurrentUser,
+    onProgress?: (done: number) => void,
+): Promise<BulkResult> {
+    const result: BulkResult = { changed: [], failed: [] };
+    for (const { decision, valueId } of items) {
+        try {
+            result.changed.push(await writeDecision(target, decision, valueId, user));
+        } catch (error) {
+            result.failed.push(`${decision.costCenterNumber}: ${errorMessage(error, 'fehlgeschlagen')}`);
+        }
+        onProgress?.(result.changed.length + result.failed.length);
+    }
+    return result;
+}
+
+/** Bewilligt die angegebenen eingereichten Planungen (`planKey`) wie beantragt. Vorhandene Entscheidungen bleiben. */
+export async function approveAsRequested(keys: string[], user: CurrentUser, onProgress?: (done: number) => void) {
+    const { target, decisions, plans } = await writableSettings();
+    const wanted = new Set(keys);
+    const items = plans
+        .filter(plan => {
+            const key = planKey(plan.year, plan.costCenterNumber);
+            return wanted.has(key) && plan.status === 'submitted' && !decisions.has(key);
+        })
+        .map(plan => ({ decision: buildDecision(plan) }));
+    return writeMany(target, items, user, onProgress);
+}
+
+/** Veröffentlicht die angegebenen Entscheidungen, sofern sie noch zum aktuellen Wunsch passen. */
+export async function publishDecisions(keys: string[], user: CurrentUser, onProgress?: (done: number) => void) {
+    const { target, decisions, plans } = await writableSettings();
+    const planByKey = new Map(plans.map(plan => [planKey(plan.year, plan.costCenterNumber), plan]));
+    const publishedAt = new Date().toISOString();
+    const items = keys.flatMap(key => {
+        const plan = planByKey.get(key);
+        const stored = activeDecision(plan, decisions.get(key));
+        if (!plan || !stored || stored.publishedAt || !decisionMatchesPlan(plan, stored)) return [];
+        const { valueId, ...decision } = stored;
+        return [{ decision: { ...decision, publishedAt }, valueId }];
+    });
+    return writeMany(target, items, user, onProgress);
+}
+
+/** Löscht eine Planung samt Notizen und Entscheidung endgültig (nur für das Finanz-Team vorgesehen). */
 export async function deletePlan(plan: StoredPlan) {
     const target = await getStorage();
+    const settings = await settingsTarget(false);
+    const decision =
+        settings && (await fetchSettings(settings)).decisions.get(planKey(plan.year, plan.costCenterNumber));
+    if (decision) await deleteDecision(decision);
     await churchtoolsClient.deleteApi(`${valuesPath(target)}/${plan.valueId}`);
 }
 

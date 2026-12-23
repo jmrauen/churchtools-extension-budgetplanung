@@ -6,6 +6,7 @@ import {
     type BudgetLine,
     type PersonInfo,
     type ResponsiblePerson,
+    type StoredDecision,
     type StoredPlan,
 } from '../domain';
 import Avatar from './Avatar.vue';
@@ -13,7 +14,12 @@ import CostCenterLabel from './CostCenterLabel.vue';
 import MailComposer from './MailComposer.vue';
 
 /** `lines`: nur die zu planenden Kostenstellen. */
-const props = defineProps<{ lines: BudgetLine[]; plans: Map<string, StoredPlan>; year: number }>();
+const props = defineProps<{
+    lines: BudgetLine[];
+    plans: Map<string, StoredPlan>;
+    decisions: Map<string, StoredDecision>;
+    year: number;
+}>();
 
 const loading = ref(true);
 const error = ref('');
@@ -58,7 +64,7 @@ const groupsWithoutFieldNames = computed(() => {
 });
 
 const people = computed(() =>
-    collectResponsibles(props.lines, groupPersons.value, persons.value, props.plans, props.year),
+    collectResponsibles(props.lines, groupPersons.value, persons.value, props.plans, props.year, props.decisions),
 );
 
 type StateFilter = 'all' | 'pending' | 'done' | 'noEmail';
@@ -104,6 +110,7 @@ function toggleAll() {
 const recipients = computed(() => people.value.filter(person => selected.value.has(person.id)));
 const composing = ref(false);
 
+const decidedCount = (person: ResponsiblePerson) => person.costCenters.filter(center => center.decision).length;
 const statusText = { open: 'Offen', draft: 'Entwurf', submitted: 'Eingereicht' } as const;
 </script>
 
@@ -255,6 +262,9 @@ const statusText = { open: 'Offen', draft: 'Entwurf', submitted: 'Eingereicht' }
                                     >
                                     <span v-if="person.openCount" class="bp-badge open"
                                         >{{ person.openCount }} offen</span
+                                    >
+                                    <span v-if="decidedCount(person)" class="bp-badge decided"
+                                        >{{ decidedCount(person) }} entschieden</span
                                     >
                                 </td>
                             </tr>

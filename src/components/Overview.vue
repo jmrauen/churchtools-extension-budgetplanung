@@ -2,6 +2,8 @@
 import { computed, defineEmits, defineProps, onBeforeUnmount, ref, watch } from 'vue';
 import { displayName, errorMessage, groupUrl, importPlans, loadBudgetResponsibles, type CurrentUser } from '../api';
 import {
+    activeDecision,
+    approvedTotal,
     budgetKind,
     formatCents,
     groupTitles,
@@ -20,11 +22,13 @@ import {
     type GroupMembership,
     type PlanScope,
     type ResponsibleState,
+    type StoredDecision,
     type StoredPlan,
 } from '../domain';
 import { useStoredFilter } from '../useStoredFilter';
 import { toXlsx } from '../xlsx';
 import Avatar from './Avatar.vue';
+import DecisionPanel from './DecisionPanel.vue';
 import DeletePlanButton from './DeletePlanButton.vue';
 import FilterBar from './FilterBar.vue';
 import GroupPicker from './GroupPicker.vue';
@@ -33,6 +37,7 @@ import ResponsibleEditor from './ResponsibleEditor.vue';
 const props = defineProps<{
     lines: BudgetLine[];
     plans: Map<string, StoredPlan>;
+    decisions: Map<string, StoredDecision>;
     year: number;
     scope: PlanScope;
     canEditGroups?: boolean;
@@ -45,6 +50,7 @@ const emit = defineEmits<{
     open: [number: string, order: string[]];
     groupChanged: [];
     imported: [plans: StoredPlan[]];
+    decided: [decisions: StoredDecision[]];
 }>();
 
 const filter = useStoredFilter('overview');
@@ -170,9 +176,9 @@ function responsibleState(line: BudgetLine): ResponsibleState {
     if (!info || hiddenGroups.value.has(line.groupId)) return 'unknown';
     return info.people.length ? 'ok' : 'noResponsible';
 }
+const toPlanLines = computed(() => props.lines.filter(line => isToPlan(line, props.scope)));
 const missingResponsible = computed(() => {
-    const toPlan = props.lines.filter(line => isToPlan(line, props.scope));
-    const states = toPlan.map(responsibleState);
+    const states = toPlanLines.value.map(responsibleState);
     const noGroup = states.filter(state => state === 'noGroup').length;
     const noResponsible = states.filter(state => state === 'noResponsible').length;
     return { noGroup, noResponsible, total: noGroup + noResponsible };
@@ -199,6 +205,7 @@ const rows = computed(() =>
             kind: budgetKind(line, props.year),
             reference: referenceBudget(line, props.year),
             planned: plan ? planTotal(plan) : null,
+            decision: activeDecision(plan, props.decisions.get(planKey(props.year, line.number))),
             status: !plan ? 'Offen' : plan.status === 'submitted' ? 'Eingereicht' : 'Entwurf',
         }))
         .map(row => {
@@ -212,6 +219,7 @@ const rows = computed(() =>
                 ...row,
                 planSign,
                 planned: row.planned == null ? null : row.planned * planSign,
+                approved: row.decision ? approvedTotal(row.decision) * planSign : null,
                 budget: income && budget != null ? Math.abs(budget) : budget,
                 // Ist im Referenzjahr als positiver Betrag: ausgegeben bzw. eingenommen.
                 actual,
@@ -247,6 +255,10 @@ const sections = computed(() =>
                 actual: sum(list, row => row.actual),
                 compare: sum(list, row => row.compare),
                 planned: sum(list, row => row.planned),
+                approved: sum(list, row => row.approved),
+                // Beantragt nur der entschiedenen Kostenstellen, damit die Differenz vergleichbar ist.
+                decidedPlanned: sum(list, row => (row.decision ? row.planned : 0)),
+                decided: list.filter(row => row.decision).length,
             };
         })
         .filter(section => section.rows.length),
@@ -265,6 +277,14 @@ const totals = computed(() => ({
     income: sectionOf('income'),
     submitted: rows.value.filter(row => row.plan?.status === 'submitted').length,
 }));
+
+/** Differenz bewilligt zu beantragt mit Vorzeichen, z. B. „+100,00 €“. */
+const differenceText = (requested: number, approved: number) =>
+    approved === requested
+        ? 'wie beantragt'
+        : `${approved > requested ? '+' : ''}${formatCents(approved - requested)} zum Wunsch`;
+const decisionStatus = (decision?: StoredDecision) =>
+    !decision ? '' : decision.publishedAt ? 'veröffentlicht' : 'nicht veröffentlicht';
 
 const euro = (cents: number | null | undefined) => (cents == null ? null : cents / 100);
 
@@ -291,7 +311,11 @@ function budgetSheet() {
         'Budget Referenzjahr',
         'Ist Referenzjahr',
         `Planung ${props.year}`,
+        `Bewilligt ${props.year}`,
+        'Differenz zum Wunsch',
         'Status',
+        'Entscheidung',
+        'Begründung der Entscheidung',
         'Anzahl Wünsche',
         'Notizen',
     ];
@@ -308,7 +332,11 @@ function budgetSheet() {
             signed(row, row.budget),
             signed(row, row.actual),
             signed(row, row.planned),
+            signed(row, row.approved),
+            signed(row, row.approved == null ? null : row.approved - (row.planned ?? 0)),
             row.status,
+            decisionStatus(row.decision),
+            row.decision?.reason ?? '',
             row.plan?.positions.length ?? 0,
             (row.plan?.notes ?? []).map(note => `${note.authorName}: ${note.text}`).join(' | '),
         ]);
@@ -316,17 +344,22 @@ function budgetSheet() {
         name: 'Budgets',
         header,
         rows: rowsOut,
-        moneyColumns: [7, 8, 9],
-        widths: [12, 32, 10, 24, 32, 10, 12, 16, 16, 16, 12, 14, 50],
+        moneyColumns: [7, 8, 9, 10, 11],
+        widths: [12, 32, 10, 24, 32, 10, 12, 16, 16, 16, 16, 18, 12, 18, 50, 14, 50],
     };
 }
 
+const approvedAmount = (row: OverviewRow, positionId: string) => {
+    const amount = row.decision?.positions.find(position => position.id === positionId)?.approved;
+    return amount === undefined ? null : amount * row.planSign;
+};
+
 function wishSheet() {
-    const header = ['Kostenstelle', 'Name', 'Gruppe', 'Art', 'Status', 'Wunsch', 'Betrag', 'Begründung'];
+    const header = ['Kostenstelle', 'Name', 'Gruppe', 'Art', 'Status', 'Wunsch', 'Betrag', 'Bewilligt', 'Begründung'];
     const rowsOut: ExportCell[][] = sections.value
         .flatMap(section => section.rows)
         .flatMap(row =>
-            (row.plan?.positions ?? []).map(position => [
+            (row.plan?.positions ?? []).map((position): ExportCell[] => [
                 row.line.number,
                 row.line.name,
                 row.line.groupTitle ?? '',
@@ -334,10 +367,17 @@ function wishSheet() {
                 row.status,
                 position.label,
                 signed(row, position.amount * row.planSign),
+                signed(row, approvedAmount(row, position.id)),
                 position.comment ?? '',
             ]),
         );
-    return { name: 'Wünsche', header, rows: rowsOut, moneyColumns: [6], widths: [12, 32, 24, 10, 12, 36, 14, 50] };
+    return {
+        name: 'Wünsche',
+        header,
+        rows: rowsOut,
+        moneyColumns: [6, 7],
+        widths: [12, 32, 24, 10, 12, 36, 14, 14, 50],
+    };
 }
 
 function exportExcel() {
@@ -392,6 +432,15 @@ function exportExcel() {
             <p v-if="importMessage" class="bp-alert" :class="importMessage.kind">{{ importMessage.text }}</p>
         </div>
 
+        <DecisionPanel
+            :decisions="decisions"
+            :lines="toPlanLines"
+            :plans="plans"
+            :user="user"
+            :year="year"
+            @decided="emit('decided', $event)"
+        />
+
         <div v-if="missingResponsible.total" class="bp-alert warning bp-missing">
             <span>
                 ⚠️ {{ missingResponsible.total }}
@@ -441,6 +490,13 @@ function exportExcel() {
                         percentChange(totals.expense.reference, totals.expense.planned)
                     }}</small>
                 </div>
+                <div v-if="totals.expense.decided" class="bp-stat highlight">
+                    <span class="bp-muted">Ausgaben bewilligt {{ year }}</span
+                    ><strong>{{ formatCents(totals.expense.approved) }}</strong>
+                    <small class="bp-muted"
+                        >{{ totals.expense.decided }} von {{ totals.expense.rows.length }} entschieden</small
+                    >
+                </div>
             </template>
             <template v-if="totals.income">
                 <div class="bp-stat">
@@ -453,6 +509,13 @@ function exportExcel() {
                     <small v-if="totals.income.planned" class="bp-muted">{{
                         percentChange(totals.income.actual, totals.income.planned)
                     }}</small>
+                </div>
+                <div v-if="totals.income.decided" class="bp-stat highlight">
+                    <span class="bp-muted">Einnahmen bewilligt {{ year }}</span
+                    ><strong>{{ formatCents(totals.income.approved) }}</strong>
+                    <small class="bp-muted"
+                        >{{ totals.income.decided }} von {{ totals.income.rows.length }} entschieden</small
+                    >
                 </div>
             </template>
             <div class="bp-stat">
@@ -475,13 +538,14 @@ function exportExcel() {
                             >
                         </th>
                         <th class="num">Planung {{ year }}<br /><small>Veränderung</small></th>
+                        <th class="num">Bewilligt {{ year }}<br /><small>Differenz zum Wunsch</small></th>
                         <th>Status</th>
                         <th />
                     </tr>
                 </thead>
                 <tbody v-for="section in sections" :key="section.kind">
                     <tr class="bp-kind-row">
-                        <td colspan="7">
+                        <td colspan="8">
                             {{ section.title }}
                             <small class="bp-muted">({{ section.rows.length }} Kostenstellen)</small>
                         </td>
@@ -608,8 +672,20 @@ function exportExcel() {
                                 {{ percentChange(row.compare, row.planned) }}
                             </div>
                         </td>
+                        <td class="num" :data-label="`Bewilligt ${year}`">
+                            {{ formatCents(row.approved) }}
+                            <div v-if="row.approved != null" class="bp-sub">
+                                {{ differenceText(row.planned ?? 0, row.approved) }}
+                            </div>
+                        </td>
                         <td class="bp-card-status">
-                            <span class="bp-badge" :class="row.plan ? row.plan.status : 'open'">{{ row.status }}</span>
+                            <template v-if="row.decision">
+                                <span class="bp-badge decided">Entschieden</span>
+                                <div class="bp-sub">{{ decisionStatus(row.decision) }}</div>
+                            </template>
+                            <span v-else class="bp-badge" :class="row.plan ? row.plan.status : 'open'">{{
+                                row.status
+                            }}</span>
                             <div v-if="row.plan?.notes.length" class="bp-sub" title="Notizen">
                                 💬 {{ row.plan.notes.length }}
                             </div>
@@ -633,12 +709,20 @@ function exportExcel() {
                                 {{ percentChange(section.compare, section.planned) }}
                             </div>
                         </td>
+                        <td class="num" :data-label="`Bewilligt ${year}`">
+                            <template v-if="section.decided">
+                                {{ formatCents(section.approved) }}
+                                <div class="bp-sub">
+                                    {{ differenceText(section.decidedPlanned, section.approved) }}
+                                </div>
+                            </template>
+                        </td>
                         <td colspan="2" />
                     </tr>
                 </tbody>
                 <tbody v-if="!rows.length">
                     <tr>
-                        <td class="bp-muted bp-center" colspan="7">Keine Kostenstellen passen zum Filter.</td>
+                        <td class="bp-muted bp-center" colspan="8">Keine Kostenstellen passen zum Filter.</td>
                     </tr>
                 </tbody>
             </table>
