@@ -136,11 +136,6 @@ const selectedLine = computed(() => visibleLines.value.find(line => line.number 
 const planFor = (line: BudgetLine) => plans.value.get(planKey(planYear.value, line.number));
 const decisionFor = (line: BudgetLine) =>
     activeDecision(planFor(line), decisions.value.get(planKey(planYear.value, line.number)));
-/** In „Meine Kostenstellen“ zählen nur veröffentlichte Entscheidungen, auch für das Finanz-Team. */
-const publishedFor = (line: BudgetLine) => {
-    const decision = decisionFor(line);
-    return decision?.publishedAt ? decision : undefined;
-};
 
 watch(visibleLines, list => {
     if (!list.some(line => line.number === selectedNumber.value)) selectedNumber.value = list[0]?.number;
@@ -462,14 +457,14 @@ onMounted(load);
                             <span v-else class="bp-muted bp-small">Keine Gruppe verknüpft</span>
                             <span class="bp-list-meta">
                                 <span class="bp-muted">
-                                    <template v-if="publishedFor(line)">
-                                        bewilligt {{ formatCents(approvedTotal(publishedFor(line)!)) }}
+                                    <template v-if="decisionFor(line)">
+                                        bewilligt {{ formatCents(approvedTotal(decisionFor(line)!)) }}
                                     </template>
                                     <template v-else>{{
                                         planFor(line) ? formatCents(planTotal(planFor(line))) : 'noch keine Planung'
                                     }}</template>
                                 </span>
-                                <span v-if="publishedFor(line)" class="bp-badge decided">Entschieden</span>
+                                <span v-if="decisionFor(line)" class="bp-badge decided">Entschieden</span>
                                 <span v-else class="bp-badge" :class="statusClass(planFor(line))">{{
                                     statusLabel(planFor(line))
                                 }}</span>
@@ -485,7 +480,7 @@ onMounted(load);
                         <PlanEditor
                             :key="`${selectedLine.number}-${planYear}`"
                             :admin="admin"
-                            :decision="publishedFor(selectedLine)"
+                            :decision="decisionFor(selectedLine)"
                             :line="selectedLine"
                             :next-line="nextOpenLine"
                             :plan="planFor(selectedLine)"

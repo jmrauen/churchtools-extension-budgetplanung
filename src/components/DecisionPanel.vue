@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineEmits, defineProps, ref } from 'vue';
-import { approveAsRequested, errorMessage, publishDecisions, type BulkResult, type CurrentUser } from '../api';
+import { computed, defineProps, ref } from 'vue';
+import { approveAsRequested, errorMessage, type CurrentUser } from '../api';
 import {
     activeDecision,
     decisionMatchesPlan,
@@ -10,15 +10,16 @@ import {
     type StoredPlan,
 } from '../domain';
 
-/** Entscheidungen gesammelt bewilligen und veröffentlichen. `lines`: alle zu planenden Kostenstellen, ungefiltert. */
+/** Entscheidungen gesammelt bewilligen. `lines`: alle zu planenden Kostenstellen, ungefiltert. */
 const props = defineProps<{
     lines: BudgetLine[];
     plans: Map<string, StoredPlan>;
     decisions: Map<string, StoredDecision>;
     user: CurrentUser;
     year: number;
+    /** Prop statt Event: Vue verwirft Events, wenn während des Speicherns die Ansicht gewechselt wurde. */
+    onDecided?: (decisions: StoredDecision[]) => void;
 }>();
-const emit = defineEmits<{ decided: [decisions: StoredDecision[]] }>();
 
 const submitted = computed(() =>
     props.lines.flatMap(line => {
@@ -31,45 +32,33 @@ const submitted = computed(() =>
 );
 const undecided = computed(() => submitted.value.filter(item => !item.decision));
 const stale = computed(() => submitted.value.filter(item => item.stale));
-const publishable = computed(() =>
-    submitted.value.filter(item => item.decision && !item.decision.publishedAt && !item.stale),
-);
-const published = computed(() => submitted.value.filter(item => item.decision?.publishedAt));
 
-const confirming = ref<'approve' | 'publish'>();
+const confirming = ref(false);
 const busy = ref(false);
 const done = ref(0);
 const message = ref<{ kind: 'success' | 'error'; text: string }>();
 
 async function run() {
-    const approving = confirming.value === 'approve';
-    const keys = (approving ? undecided : publishable).value.map(item => item.key);
+    const keys = undecided.value.map(item => item.key);
     busy.value = true;
     done.value = 0;
     message.value = undefined;
     try {
-        const action = approving ? approveAsRequested : publishDecisions;
-        const { changed, failed }: BulkResult = await action(keys, props.user, count => (done.value = count));
-        if (changed.length) emit('decided', changed);
-        const text = `${changed.length} von ${keys.length} ${approving ? 'wie beantragt bewilligt' : 'veröffentlicht'}.`;
+        const { changed, failed } = await approveAsRequested(keys, props.user, count => (done.value = count));
+        if (changed.length) props.onDecided?.(changed);
+        const text = `${changed.length} von ${keys.length} wie beantragt bewilligt.`;
         if (failed.length) message.value = { kind: 'error', text: `${text} Fehler: ${failed.join(' · ')}` };
         else if (changed.length < keys.length)
             message.value = {
                 kind: 'error',
                 text: `${text} Die übrigen wurden inzwischen geändert. Bitte lade die Seite neu.`,
             };
-        else
-            message.value = {
-                kind: 'success',
-                text: approving
-                    ? text
-                    : `${text} Benachrichtigen kannst du die Budgetverantwortlichen unter „Verantwortliche“ per E-Mail.`,
-            };
+        else message.value = { kind: 'success', text };
     } catch (cause) {
         message.value = { kind: 'error', text: errorMessage(cause, 'Das hat nicht geklappt.') };
     } finally {
         busy.value = false;
-        confirming.value = undefined;
+        confirming.value = false;
     }
 }
 </script>
@@ -80,40 +69,26 @@ async function run() {
             <strong>Entscheidungen des Leitungsteams</strong>
             <p class="bp-muted bp-small">
                 {{ submitted.length - undecided.length }} von {{ submitted.length }} eingereichten Planungen
-                entschieden, {{ published.length }} veröffentlicht. Zum Anpassen eine Kostenstelle öffnen.
+                entschieden. Zum Anpassen eine Kostenstelle öffnen. Gespeicherte Entscheidungen sehen die
+                Budgetverantwortlichen sofort; per E-Mail informieren kannst du sie unter „Verantwortliche“.
             </p>
             <p v-if="stale.length" class="bp-small warning-text">
                 Bei {{ stale.length }} wurde der Wunsch nach der Entscheidung geändert. Bitte dort neu speichern.
             </p>
         </div>
-        <div class="bp-import-actions">
-            <template v-if="!confirming">
-                <button v-if="undecided.length" class="bp-btn" type="button" @click="confirming = 'approve'">
-                    Übrige {{ undecided.length }} wie beantragt bewilligen …
-                </button>
-                <button v-if="publishable.length" class="bp-btn primary" type="button" @click="confirming = 'publish'">
-                    {{ publishable.length }} veröffentlichen …
-                </button>
-            </template>
+        <div v-if="undecided.length" class="bp-import-actions">
+            <button v-if="!confirming" class="bp-btn" type="button" @click="confirming = true">
+                Übrige {{ undecided.length }} wie beantragt bewilligen …
+            </button>
             <template v-else>
                 <span class="bp-small">
-                    {{
-                        confirming === 'approve'
-                            ? `${undecided.length} Planungen ohne Entscheidung unverändert bewilligen?`
-                            : `${publishable.length} Entscheidungen für die Budgetverantwortlichen sichtbar machen?` +
-                              (undecided.length ? ` ${undecided.length} sind noch offen.` : '')
-                    }}
+                    {{ undecided.length }} Planungen ohne Entscheidung unverändert bewilligen? Die
+                    Budgetverantwortlichen sehen das sofort.
                 </span>
                 <button class="bp-btn primary" :disabled="busy" type="button" @click="run">
-                    {{
-                        busy
-                            ? `Speichere … ${done}`
-                            : confirming === 'approve'
-                              ? 'Ja, bewilligen'
-                              : 'Ja, veröffentlichen'
-                    }}
+                    {{ busy ? `Speichere … ${done}` : 'Ja, bewilligen' }}
                 </button>
-                <button class="bp-btn" :disabled="busy" type="button" @click="confirming = undefined">Abbrechen</button>
+                <button class="bp-btn" :disabled="busy" type="button" @click="confirming = false">Abbrechen</button>
             </template>
         </div>
         <p v-if="message" class="bp-alert" :class="message.kind">{{ message.text }}</p>

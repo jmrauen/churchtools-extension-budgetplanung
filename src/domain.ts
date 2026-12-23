@@ -361,7 +361,8 @@ export type DecisionPosition = { id: string; label: string; requested: number; a
 
 /**
  * Entscheidung zu einer eingereichten Planung. Liegt getrennt von der Planung (Kategorie der Einstellungen, nur vom
- * Finanz-Team beschreibbar), damit der Wunsch unverändert bleibt. Ohne `publishedAt` nur für das Finanz-Team sichtbar.
+ * Finanz-Team beschreibbar), damit der Wunsch unverändert bleibt. Nach dem Speichern
+ * sehen die Budgetverantwortlichen sie sofort.
  */
 export type Decision = {
     kind: 'decision';
@@ -370,7 +371,6 @@ export type Decision = {
     costCenterNumber: string;
     positions: DecisionPosition[];
     reason: string;
-    publishedAt?: string;
     updatedAt?: string;
     updatedByName?: string;
 };
@@ -398,7 +398,6 @@ export function parseDecision(raw: unknown): Decision {
             approved: p.approved,
         })),
         reason: String(data.reason ?? ''),
-        publishedAt: data.publishedAt,
         updatedAt: data.updatedAt,
         updatedByName: data.updatedByName,
     };
@@ -497,7 +496,6 @@ export type ResponsibleCostCenter = {
     groupInitials?: string;
     groupColor?: string;
     status: PlanStatus | 'open';
-    /** Nur veröffentlichte Entscheidungen. */
     decision?: Decision;
 };
 
@@ -561,7 +559,7 @@ export function collectResponsibles(
                 groupInitials: line.groupInitials,
                 groupColor: line.groupColor,
                 status,
-                decision: decision?.publishedAt ? decision : undefined,
+                decision,
             });
             if (line.groupTitle && !entry.groups.includes(line.groupTitle)) entry.groups.push(line.groupTitle);
             if (status === 'open') entry.openCount += 1;
@@ -572,7 +570,7 @@ export function collectResponsibles(
     return [...byPerson.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
 }
 
-/** Mailtext zu den veröffentlichten Entscheidungen einer Person (Platzhalter {entscheidungen}). */
+/** Mailtext zu den Entscheidungen einer Person (Platzhalter {entscheidungen}). */
 export const decisionsText = (person: Pick<ResponsiblePerson, 'costCenters'>) =>
     person.costCenters
         .flatMap(({ number, name, decision }) =>

@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { defineEmits, defineProps, ref } from 'vue';
+import { defineProps, ref } from 'vue';
 import { deletePlan, errorMessage } from '../api';
 import type { StoredPlan } from '../domain';
 
-const props = defineProps<{ plan: StoredPlan; label?: string }>();
-const emit = defineEmits<{ deleted: [plan: StoredPlan] }>();
+const props = defineProps<{
+    plan: StoredPlan;
+    label?: string;
+    /** Prop statt Event: Vue verwirft Events, wenn während des Speicherns die Ansicht gewechselt wurde. */
+    onDeleted?: (plan: StoredPlan) => void;
+}>();
 
 const confirming = ref(false);
 const busy = ref(false);
@@ -15,7 +19,7 @@ async function confirmDelete() {
     error.value = '';
     try {
         await deletePlan(props.plan);
-        emit('deleted', props.plan);
+        props.onDeleted?.(props.plan);
     } catch (cause) {
         error.value = errorMessage(cause, 'Löschen fehlgeschlagen.');
         confirming.value = false;

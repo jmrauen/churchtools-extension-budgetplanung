@@ -29,7 +29,6 @@ const props = defineProps<{
     line: BudgetLine;
     year: number;
     plan?: StoredPlan;
-    /** Entscheidung; außerhalb der Übersicht nur, wenn sie veröffentlicht ist. */
     decision?: StoredDecision;
     user: CurrentUser;
     admin: boolean;
@@ -40,15 +39,16 @@ const props = defineProps<{
     canEditGroups?: boolean;
     /** Nächste noch nicht eingereichte Kostenstelle (nur in „Meine Kostenstellen“). */
     nextLine?: BudgetLine;
+    /** Prop statt Event: Vue verwirft Events, wenn während des Speicherns die Ansicht gewechselt wurde. */
+    onSaved?: (plan: StoredPlan) => void;
+    onDeleted?: (plan: StoredPlan) => void;
+    onDecided?: (decisions: StoredDecision[]) => void;
+    onUndecided?: (decision: StoredDecision) => void;
 }>();
 const emit = defineEmits<{
-    saved: [plan: StoredPlan];
     reload: [];
-    deleted: [plan: StoredPlan];
     toggleScope: [number: string, toPlan: boolean];
     groupChanged: [];
-    decided: [decisions: StoredDecision[]];
-    undecided: [decision: StoredDecision];
     next: [];
 }>();
 
@@ -117,7 +117,7 @@ const hasAmounts = computed(() => rows.value.some(row => (parseEuro(row.amountTe
 const filled = (list: Row[]) => list.filter(row => row.label.trim() || row.amountText.trim() || row.comment.trim());
 const dirty = computed(() => JSON.stringify(filled(toRows(props.plan))) !== JSON.stringify(filled(rows.value)));
 const locked = computed(() => !canEdit());
-const showResult = computed(() => !!props.plan && !!props.decision?.publishedAt && !props.manageScope);
+const showResult = computed(() => !!props.plan && !!props.decision && !props.manageScope);
 
 const difference = computed(() => (reference.value?.budget != null ? total.value - reference.value.budget : null));
 const bigChange = computed(
@@ -175,7 +175,7 @@ async function save(nextStatus: PlanStatus = status.value) {
         baseUpdatedAt.value = saved.updatedAt;
         editingRequest.value = false;
         rows.value = initialRows(saved);
-        emit('saved', saved);
+        props.onSaved?.(saved);
         if (firstSubmit) {
             thanks.value = true;
             confetti.value?.burst();
@@ -200,7 +200,7 @@ async function submitNote() {
         const saved = await addNote(props.plan ?? emptyPlan(props.line, props.year), noteText.value, props.user);
         if (!props.plan) baseUpdatedAt.value = saved.updatedAt;
         noteText.value = '';
-        emit('saved', saved);
+        props.onSaved?.(saved);
     } catch (error) {
         message.value = { kind: 'error', text: errorMessage(error, 'Notiz konnte nicht gespeichert werden.') };
     } finally {
@@ -212,7 +212,8 @@ async function removeNote(noteId: string) {
     if (!props.plan) return;
     noteBusy.value = true;
     try {
-        emit('saved', await deleteNote(props.plan, noteId));
+        const saved = await deleteNote(props.plan, noteId);
+        props.onSaved?.(saved);
     } catch (error) {
         message.value = { kind: 'error', text: errorMessage(error, 'Notiz konnte nicht gelöscht werden.') };
     } finally {
@@ -464,7 +465,12 @@ async function removeNote(noteId: string) {
                     Diese Kostenstelle ist zu planen
                 </label>
                 <span class="bp-spacer" />
-                <DeletePlanButton v-if="plan" label="Planung löschen" :plan="plan" @deleted="emit('deleted', $event)" />
+                <DeletePlanButton
+                    v-if="plan"
+                    label="Planung löschen"
+                    :plan="plan"
+                    @deleted="props.onDeleted?.($event)"
+                />
             </div>
         </div>
 
@@ -473,9 +479,9 @@ async function removeNote(noteId: string) {
             :decision="decision"
             :plan="plan"
             :user="user"
-            @deleted="emit('undecided', $event)"
+            @deleted="props.onUndecided?.($event)"
             @reload="emit('reload')"
-            @saved="emit('decided', [$event])"
+            @saved="props.onDecided?.([$event])"
         />
 
         <!-- Notizen -->

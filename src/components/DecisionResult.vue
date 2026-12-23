@@ -2,7 +2,7 @@
 import { computed, defineProps } from 'vue';
 import { approvedTotal, formatCents, requestedTotal, type Decision, type Plan } from '../domain';
 
-/** Veröffentlichte Entscheidung aus Sicht der Budgetverantwortlichen. */
+/** Entscheidung aus Sicht der Budgetverantwortlichen. */
 const props = defineProps<{ decision: Decision; plan: Plan; year: number }>();
 
 const comments = computed(() => new Map(props.plan.positions.map(position => [position.id, position.comment])));

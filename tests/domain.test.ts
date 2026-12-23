@@ -401,23 +401,20 @@ describe('Entscheidungen', () => {
         expect(() => parseDecision({ ...decision, positions: [{ id: 'a', requested: 1 }] })).toThrow();
     });
 
-    it('nennt in der Mail nur veröffentlichte Entscheidungen', () => {
-        const line = { number: '4000', name: 'KiKi', responsible: false, groupId: 8, history: [] };
-        const text = (publishedAt?: string) =>
-            decisionsText(
-                collectResponsibles(
-                    [line],
-                    new Map([[8, [1]]]),
-                    new Map([[1, { id: 1, firstName: 'Anna' }]]),
-                    new Map([['2027:4000', plan]]),
-                    2027,
-                    new Map([
-                        ['2027:4000', { ...buildDecision(plan, new Map([['b', 120000]]), 'Grund'), publishedAt }],
-                    ]),
-                )[0],
-            );
-        expect(text()).toBe('');
-        expect(text('2026-12-23').replace(/\u00a0/g, ' ')).toBe(
+    it('nennt in der Mail Beträge und Begründung der entschiedenen Kostenstellen', () => {
+        const line = (number: string) => ({ number, name: 'KiKi', responsible: false, groupId: 8, history: [] });
+        const [person] = collectResponsibles(
+            [line('4000'), line('4010')],
+            new Map([[8, [1]]]),
+            new Map([[1, { id: 1, firstName: 'Anna' }]]),
+            new Map([
+                ['2027:4000', plan],
+                ['2027:4010', plan],
+            ]),
+            2027,
+            new Map([['2027:4000', buildDecision(plan, new Map([['b', 120000]]), 'Grund')]]),
+        );
+        expect(decisionsText(person).replace(/\u00a0/g, ' ')).toBe(
             '– 4000 KiKi: beantragt 5.000,00 €, bewilligt 4.200,00 €\n   Begründung: Grund',
         );
     });

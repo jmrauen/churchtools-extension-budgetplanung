@@ -111,7 +111,6 @@ const values: Value[] = [
                 { id: 'p-4010-1', label: 'Zeltlager', requested: 25000, approved: 15000 },
             ],
             reason: 'Beim Zeltlager rechnen wir mit einem Zuschuss der Stadt.',
-            publishedAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
             updatedByName: 'Demo Benutzer',
         }),

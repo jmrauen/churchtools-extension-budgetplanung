@@ -43,14 +43,15 @@ const props = defineProps<{
     canEditGroups?: boolean;
     canCreateFields?: boolean;
     user: CurrentUser;
+    /** Prop statt Event: Vue verwirft Events, wenn während des Speicherns die Ansicht gewechselt wurde. */
+    onDeleted?: (plan: StoredPlan) => void;
+    onImported?: (plans: StoredPlan[]) => void;
+    onDecided?: (decisions: StoredDecision[]) => void;
 }>();
 const emit = defineEmits<{
-    deleted: [plan: StoredPlan];
     toggleScope: [number: string, toPlan: boolean];
     open: [number: string, order: string[]];
     groupChanged: [];
-    imported: [plans: StoredPlan[]];
-    decided: [decisions: StoredDecision[]];
 }>();
 
 const filter = useStoredFilter('overview');
@@ -76,7 +77,7 @@ async function runImport() {
     try {
         const count = importable.value.length;
         const { created, failed } = await importPlans(importable.value, done => (importDone.value = done));
-        if (created.length) emit('imported', created);
+        if (created.length) props.onImported?.(created);
         importMessage.value = failed.length
             ? { kind: 'error', text: `${created.length} von ${count} übernommen. Fehler: ${failed.join(' · ')}` }
             : { kind: 'success', text: `${created.length} Planungen für ${props.year} aus ChurchTools übernommen.` };
@@ -283,8 +284,6 @@ const differenceText = (requested: number, approved: number) =>
     approved === requested
         ? 'wie beantragt'
         : `${approved > requested ? '+' : ''}${formatCents(approved - requested)} zum Wunsch`;
-const decisionStatus = (decision?: StoredDecision) =>
-    !decision ? '' : decision.publishedAt ? 'veröffentlicht' : 'nicht veröffentlicht';
 
 const euro = (cents: number | null | undefined) => (cents == null ? null : cents / 100);
 
@@ -314,7 +313,6 @@ function budgetSheet() {
         `Bewilligt ${props.year}`,
         'Differenz zum Wunsch',
         'Status',
-        'Entscheidung',
         'Begründung der Entscheidung',
         'Anzahl Wünsche',
         'Notizen',
@@ -335,7 +333,6 @@ function budgetSheet() {
             signed(row, row.approved),
             signed(row, row.approved == null ? null : row.approved - (row.planned ?? 0)),
             row.status,
-            decisionStatus(row.decision),
             row.decision?.reason ?? '',
             row.plan?.positions.length ?? 0,
             (row.plan?.notes ?? []).map(note => `${note.authorName}: ${note.text}`).join(' | '),
@@ -345,7 +342,7 @@ function budgetSheet() {
         header,
         rows: rowsOut,
         moneyColumns: [7, 8, 9, 10, 11],
-        widths: [12, 32, 10, 24, 32, 10, 12, 16, 16, 16, 16, 18, 12, 18, 50, 14, 50],
+        widths: [12, 32, 10, 24, 32, 10, 12, 16, 16, 16, 16, 18, 12, 50, 14, 50],
     };
 }
 
@@ -438,7 +435,7 @@ function exportExcel() {
             :plans="plans"
             :user="user"
             :year="year"
-            @decided="emit('decided', $event)"
+            @decided="props.onDecided?.($event)"
         />
 
         <div v-if="missingResponsible.total" class="bp-alert warning bp-missing">
@@ -679,10 +676,7 @@ function exportExcel() {
                             </div>
                         </td>
                         <td class="bp-card-status">
-                            <template v-if="row.decision">
-                                <span class="bp-badge decided">Entschieden</span>
-                                <div class="bp-sub">{{ decisionStatus(row.decision) }}</div>
-                            </template>
+                            <span v-if="row.decision" class="bp-badge decided">Entschieden</span>
                             <span v-else class="bp-badge" :class="row.plan ? row.plan.status : 'open'">{{
                                 row.status
                             }}</span>
@@ -691,7 +685,7 @@ function exportExcel() {
                             </div>
                         </td>
                         <td class="bp-row-delete" @click.stop>
-                            <DeletePlanButton v-if="row.plan" :plan="row.plan" @deleted="emit('deleted', $event)" />
+                            <DeletePlanButton v-if="row.plan" :plan="row.plan" @deleted="props.onDeleted?.($event)" />
                         </td>
                     </tr>
                     <tr class="bp-kind-total">

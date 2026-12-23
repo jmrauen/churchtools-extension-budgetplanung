@@ -15,8 +15,15 @@ import {
 } from '../domain';
 
 /** Entscheidung des Leitungsteams zu einer eingereichten Planung erfassen (nur Finanz-Team, Übersicht). */
-const props = defineProps<{ plan: StoredPlan; decision?: StoredDecision; user: CurrentUser }>();
-const emit = defineEmits<{ saved: [decision: StoredDecision]; deleted: [decision: StoredDecision]; reload: [] }>();
+const props = defineProps<{
+    plan: StoredPlan;
+    decision?: StoredDecision;
+    user: CurrentUser;
+    /** Prop statt Event: Vue verwirft Events, wenn während des Speicherns die Ansicht gewechselt wurde. */
+    onSaved?: (decision: StoredDecision) => void;
+    onDeleted?: (decision: StoredDecision) => void;
+}>();
+const emit = defineEmits<{ reload: [] }>();
 
 type Row = { id: string; label: string; requested: number; amountText: string };
 const toRows = (): Row[] => {
@@ -74,13 +81,15 @@ async function run(action: () => Promise<void>, fallback: string) {
 }
 const save = () =>
     run(async () => {
-        emit('saved', await saveDecision(draft.value, props.decision?.updatedAt, props.user));
+        const saved = await saveDecision(draft.value, props.decision?.updatedAt, props.user);
+        props.onSaved?.(saved);
         message.value = { kind: 'success', text: 'Entscheidung gespeichert.' };
     }, 'Die Entscheidung konnte nicht gespeichert werden.');
 const discard = () =>
     run(async () => {
-        await deleteDecision(props.decision!);
-        emit('deleted', props.decision!);
+        const decision = props.decision!;
+        await deleteDecision(decision);
+        props.onDeleted?.(decision);
     }, 'Die Entscheidung konnte nicht verworfen werden.');
 </script>
 
@@ -89,18 +98,11 @@ const discard = () =>
         <div class="bp-section-head">
             <h3>Entscheidung des Leitungsteams</h3>
             <span class="bp-badge" :class="decision ? 'decided' : 'open'">
-                {{ !decision ? 'Noch offen' : decision.publishedAt ? 'Veröffentlicht' : 'Nicht veröffentlicht' }}
+                {{ decision ? 'Entschieden' : 'Noch offen' }}
             </span>
         </div>
         <p class="bp-help">
-            <template v-if="decision?.publishedAt">
-                Veröffentlicht am {{ formatDateTime(decision.publishedAt) }}. Änderungen sehen die
-                Budgetverantwortlichen sofort nach dem Speichern.
-            </template>
-            <template v-else>
-                Der Wunsch bleibt unverändert. Die Budgetverantwortlichen sehen die Entscheidung erst, wenn du sie in
-                der Übersicht veröffentlichst.
-            </template>
+            Der Wunsch bleibt unverändert. Die Budgetverantwortlichen sehen die Entscheidung sofort nach dem Speichern.
         </p>
         <p v-if="stale" class="bp-alert warning">
             Der Wunsch wurde nach der Entscheidung geändert. Bitte prüfe die Beträge und speichere neu.
@@ -146,7 +148,7 @@ const discard = () =>
         </label>
         <div class="bp-actions">
             <button class="bp-btn primary" :disabled="busy || !dirty || !!invalid.length" type="button" @click="save">
-                {{ decision?.publishedAt ? 'Änderung speichern und zeigen' : 'Entscheidung speichern' }}
+                {{ decision ? 'Änderung speichern' : 'Entscheidung speichern' }}
             </button>
             <template v-if="decision">
                 <button

@@ -58,7 +58,7 @@ const valuesFor = (person: ResponsiblePerson) => ({
     entscheidungen: decisionsText(person),
 });
 
-// Mit {entscheidungen} im Text nur an Personen, für die es eine veröffentlichte Entscheidung gibt.
+// Mit {entscheidungen} im Text nur an Personen, für die es eine Entscheidung gibt.
 const aboutDecisions = computed(() => /\{entscheidungen\}/i.test(subject.value + body.value));
 const withEmail = computed(() =>
     props.recipients.filter(person => person.email && (!aboutDecisions.value || hasDecision(person))),
@@ -121,7 +121,7 @@ async function send() {
                 {{ withoutEmail.map(person => person.name).join(', ') }}
             </p>
             <p v-if="withoutDecision.length" class="bp-alert warning">
-                Ohne veröffentlichte Entscheidung, bekommen daher keine Mail:
+                Ohne Entscheidung, bekommen daher keine Mail:
                 {{ withoutDecision.map(person => person.name).join(', ') }}
             </p>
 

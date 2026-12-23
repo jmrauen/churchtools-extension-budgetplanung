@@ -365,7 +365,7 @@ async function writeDecision(
     return { ...next, valueId: created.id };
 }
 
-/** Speichert eine Entscheidung. Eine bereits veröffentlichte bleibt veröffentlicht. */
+/** Speichert eine Entscheidung. Die Budgetverantwortlichen sehen sie sofort. */
 export async function saveDecision(decision: Decision, baseUpdatedAt: string | undefined, user: CurrentUser) {
     const { target, decisions, plans } = await writableSettings();
     const key = planKey(decision.year, decision.costCenterNumber);
@@ -378,7 +378,7 @@ export async function saveDecision(decision: Decision, baseUpdatedAt: string | u
         !decisionMatchesPlan(plan!, decision)
     )
         throw new ConflictError();
-    return writeDecision(target, { ...decision, publishedAt: existing?.publishedAt }, existing?.valueId, user);
+    return writeDecision(target, decision, existing?.valueId, user);
 }
 
 export async function deleteDecision(decision: StoredDecision) {
@@ -386,52 +386,25 @@ export async function deleteDecision(decision: StoredDecision) {
     if (target) await churchtoolsClient.deleteApi(`${valuesPath(target)}/${decision.valueId}`);
 }
 
-export type BulkResult = { changed: StoredDecision[]; failed: string[] };
-
-async function writeMany(
-    target: Target,
-    items: { decision: Decision; valueId?: number }[],
-    user: CurrentUser,
-    onProgress?: (done: number) => void,
-): Promise<BulkResult> {
-    const result: BulkResult = { changed: [], failed: [] };
-    for (const { decision, valueId } of items) {
-        try {
-            result.changed.push(await writeDecision(target, decision, valueId, user));
-        } catch (error) {
-            result.failed.push(`${decision.costCenterNumber}: ${errorMessage(error, 'fehlgeschlagen')}`);
-        }
-        onProgress?.(result.changed.length + result.failed.length);
-    }
-    return result;
-}
-
 /** Bewilligt die angegebenen eingereichten Planungen (`planKey`) wie beantragt. Vorhandene Entscheidungen bleiben. */
 export async function approveAsRequested(keys: string[], user: CurrentUser, onProgress?: (done: number) => void) {
     const { target, decisions, plans } = await writableSettings();
     const wanted = new Set(keys);
-    const items = plans
-        .filter(plan => {
-            const key = planKey(plan.year, plan.costCenterNumber);
-            return wanted.has(key) && plan.status === 'submitted' && !decisions.has(key);
-        })
-        .map(plan => ({ decision: buildDecision(plan) }));
-    return writeMany(target, items, user, onProgress);
-}
-
-/** Veröffentlicht die angegebenen Entscheidungen, sofern sie noch zum aktuellen Wunsch passen. */
-export async function publishDecisions(keys: string[], user: CurrentUser, onProgress?: (done: number) => void) {
-    const { target, decisions, plans } = await writableSettings();
-    const planByKey = new Map(plans.map(plan => [planKey(plan.year, plan.costCenterNumber), plan]));
-    const publishedAt = new Date().toISOString();
-    const items = keys.flatMap(key => {
-        const plan = planByKey.get(key);
-        const stored = activeDecision(plan, decisions.get(key));
-        if (!plan || !stored || stored.publishedAt || !decisionMatchesPlan(plan, stored)) return [];
-        const { valueId, ...decision } = stored;
-        return [{ decision: { ...decision, publishedAt }, valueId }];
+    const open = plans.filter(plan => {
+        const key = planKey(plan.year, plan.costCenterNumber);
+        return wanted.has(key) && plan.status === 'submitted' && !decisions.has(key);
     });
-    return writeMany(target, items, user, onProgress);
+    const changed: StoredDecision[] = [];
+    const failed: string[] = [];
+    for (const plan of open) {
+        try {
+            changed.push(await writeDecision(target, buildDecision(plan), undefined, user));
+        } catch (error) {
+            failed.push(`${plan.costCenterNumber}: ${errorMessage(error, 'fehlgeschlagen')}`);
+        }
+        onProgress?.(changed.length + failed.length);
+    }
+    return { changed, failed };
 }
 
 /** Löscht eine Planung samt Notizen und Entscheidung endgültig (nur für das Finanz-Team vorgesehen). */
