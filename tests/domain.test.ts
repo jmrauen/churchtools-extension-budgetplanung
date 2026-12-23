@@ -402,6 +402,21 @@ describe('Entscheidungen', () => {
         expect(() => parseDecision({ ...decision, positions: [{ id: 'a', requested: 1 }] })).toThrow();
     });
 
+    it('filtert nach entschieden und noch nicht entschieden', () => {
+        const line = { number: '4000', name: 'KiKi', responsible: false, groupId: 8, history: [] };
+        const matches = (status: 'submitted' | 'decided', decided: boolean) =>
+            matchesFilter(
+                line,
+                plan,
+                { ...defaultFilter(), status },
+                {},
+                2027,
+                decided ? buildDecision(plan) : undefined,
+            );
+        expect([matches('decided', true), matches('submitted', true)]).toEqual([true, false]);
+        expect([matches('decided', false), matches('submitted', false)]).toEqual([false, true]);
+    });
+
     it('nennt in der Mail Beträge und Begründung der entschiedenen Kostenstellen', () => {
         const line = (number: string) => ({ number, name: 'KiKi', responsible: false, groupId: 8, history: [] });
         const [person] = collectResponsibles(

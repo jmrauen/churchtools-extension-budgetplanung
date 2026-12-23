@@ -664,7 +664,8 @@ export type StatusKey = PlanStatus | 'open';
 
 export type LineFilter = {
     search: string;
-    status: '' | StatusKey;
+    /** Wie die Plakette in der Übersicht: „submitted“ heißt eingereicht, aber noch nicht entschieden. */
+    status: '' | StatusKey | 'decided';
     group: string;
     scope: 'toPlan' | 'notToPlan' | 'all';
     onlyChanges: boolean;
@@ -692,11 +693,13 @@ export function matchesFilter(
     filter: LineFilter,
     scope: PlanScope,
     year: number,
+    decision?: Decision,
 ): boolean {
     const toPlan = isToPlan(line, scope);
     if (filter.scope === 'toPlan' && !toPlan) return false;
     if (filter.scope === 'notToPlan' && toPlan) return false;
-    if (filter.status && (plan?.status ?? 'open') !== filter.status) return false;
+    const status = activeDecision(plan, decision) ? 'decided' : (plan?.status ?? 'open');
+    if (filter.status && status !== filter.status) return false;
     if (filter.group === NO_GROUP ? !!line.groupTitle : filter.group && line.groupTitle !== filter.group) return false;
     if (filter.onlyChanges && !exceedsChange(referenceBudget(line, year)?.budget, plan ? planTotal(plan) : null))
         return false;

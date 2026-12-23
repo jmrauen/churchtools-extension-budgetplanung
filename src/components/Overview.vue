@@ -191,22 +191,23 @@ function showMissing(kind: 'missing' | 'noGroup' | 'noResponsible') {
 const rows = computed(() =>
     props.lines
         .map(line => {
-            const plan = props.plans.get(planKey(props.year, line.number));
-            return { line, plan };
+            const key = planKey(props.year, line.number);
+            const plan = props.plans.get(key);
+            return { line, plan, decision: activeDecision(plan, props.decisions.get(key)) };
         })
         .filter(
-            ({ line, plan }) =>
-                matchesFilter(line, plan, filter.value, props.scope, props.year) &&
+            ({ line, plan, decision }) =>
+                matchesFilter(line, plan, filter.value, props.scope, props.year, decision) &&
                 matchesResponsible(responsibleState(line), filter.value.responsible),
         )
-        .map(({ line, plan }) => ({
+        .map(({ line, plan, decision }) => ({
             line,
             plan,
             toPlan: isToPlan(line, props.scope),
             kind: budgetKind(line, props.year),
             reference: referenceBudget(line, props.year),
             planned: plan ? planTotal(plan) : null,
-            decision: activeDecision(plan, props.decisions.get(planKey(props.year, line.number))),
+            decision,
             status: !plan ? 'Offen' : plan.status === 'submitted' ? 'Eingereicht' : 'Entwurf',
         }))
         .map(row => {
@@ -264,7 +265,6 @@ const sections = computed(() =>
         })
         .filter(section => section.rows.length),
 );
-const sectionOf = (kind: BudgetKind) => sections.value.find(section => section.kind === kind);
 
 const open = (number: string) =>
     emit(
@@ -273,11 +273,14 @@ const open = (number: string) =>
         sections.value.flatMap(section => section.rows.map(row => row.line.number)),
     );
 
-const totals = computed(() => ({
-    expense: sectionOf('expense'),
-    income: sectionOf('income'),
-    submitted: rows.value.filter(row => row.plan?.status === 'submitted').length,
-}));
+/** Stand eines Blocks: erst wie viele eingereicht, danach wie viele entschieden sind. */
+function progressText(section: { rows: OverviewRow[]; decided: number }) {
+    const count = section.rows.length;
+    const submitted = section.rows.filter(row => row.plan?.status === 'submitted').length;
+    if (section.decided === count) return `alle ${count} entschieden`;
+    if (submitted < count) return `${submitted} von ${count} eingereicht`;
+    return `${section.decided} von ${count} entschieden`;
+}
 
 /** Differenz bewilligt zu beantragt mit Vorzeichen, z. B. „+100,00 €“. */
 const differenceText = (requested: number, approved: number) =>
@@ -470,55 +473,37 @@ function exportExcel() {
             <button v-else class="bp-btn" type="button" @click="showMissing('missing')">Nur diese anzeigen</button>
         </div>
         <FilterBar v-model="filter" :groups="groups" responsible-filter :shown="rows.length" :total="lines.length" />
-        <div class="bp-stats">
-            <template v-if="totals.expense">
-                <div class="bp-stat">
-                    <span class="bp-muted">Ausgaben: Budget {{ refYear }}</span
-                    ><strong>{{ formatCents(totals.expense.reference) }}</strong>
+        <div v-if="sections.length" class="bp-sums">
+            <section v-for="section in sections" :key="section.kind" class="bp-sum">
+                <div class="bp-sum-head">
+                    <h3>{{ section.title }}</h3>
+                    <span class="bp-muted bp-small">{{ progressText(section) }}</span>
                 </div>
-                <div class="bp-stat">
-                    <span class="bp-muted">Ausgegeben {{ refLabel }}</span
-                    ><strong>{{ formatCents(totals.expense.actual) }}</strong>
-                </div>
-                <div class="bp-stat highlight">
-                    <span class="bp-muted">Ausgaben geplant {{ year }}</span
-                    ><strong>{{ formatCents(totals.expense.planned) }}</strong>
-                    <small v-if="totals.expense.planned" class="bp-muted">{{
-                        percentChange(totals.expense.reference, totals.expense.planned)
-                    }}</small>
-                </div>
-                <div v-if="totals.expense.decided" class="bp-stat highlight">
-                    <span class="bp-muted">Ausgaben bewilligt {{ year }}</span
-                    ><strong>{{ formatCents(totals.expense.approved) }}</strong>
-                    <small class="bp-muted"
-                        >{{ totals.expense.decided }} von {{ totals.expense.rows.length }} entschieden</small
-                    >
-                </div>
-            </template>
-            <template v-if="totals.income">
-                <div class="bp-stat">
-                    <span class="bp-muted">Eingenommen {{ refLabel }}</span
-                    ><strong>{{ formatCents(totals.income.actual) }}</strong>
-                </div>
-                <div class="bp-stat highlight">
-                    <span class="bp-muted">Einnahmen geplant {{ year }}</span
-                    ><strong>{{ formatCents(totals.income.planned) }}</strong>
-                    <small v-if="totals.income.planned" class="bp-muted">{{
-                        percentChange(totals.income.actual, totals.income.planned)
-                    }}</small>
-                </div>
-                <div v-if="totals.income.decided" class="bp-stat highlight">
-                    <span class="bp-muted">Einnahmen bewilligt {{ year }}</span
-                    ><strong>{{ formatCents(totals.income.approved) }}</strong>
-                    <small class="bp-muted"
-                        >{{ totals.income.decided }} von {{ totals.income.rows.length }} entschieden</small
-                    >
-                </div>
-            </template>
-            <div class="bp-stat">
-                <span class="bp-muted">Eingereicht</span>
-                <strong>{{ totals.submitted }} / {{ rows.length }}</strong>
-            </div>
+                <dl>
+                    <div v-if="section.kind === 'expense'">
+                        <dt>Budget {{ refYear }}</dt>
+                        <dd>{{ formatCents(section.reference) }}</dd>
+                    </div>
+                    <div>
+                        <dt>{{ section.kind === 'income' ? 'Eingenommen' : 'Ausgegeben' }} {{ refLabel }}</dt>
+                        <dd>{{ formatCents(section.actual) }}</dd>
+                    </div>
+                    <div>
+                        <dt>
+                            Geplant {{ year }}
+                            <small v-if="section.planned">{{ percentChange(section.compare, section.planned) }}</small>
+                        </dt>
+                        <dd>{{ formatCents(section.planned) }}</dd>
+                    </div>
+                    <div v-if="section.decided" class="bp-sum-main">
+                        <dt>
+                            Bewilligt {{ year }}
+                            <small>{{ differenceText(section.decidedPlanned, section.approved) }}</small>
+                        </dt>
+                        <dd>{{ formatCents(section.approved) }}</dd>
+                    </div>
+                </dl>
+            </section>
         </div>
         <p v-if="responsiblesError" class="bp-alert info bp-small">{{ responsiblesError }}</p>
         <p v-if="setupMessage" class="bp-alert success bp-small">{{ setupMessage }}</p>

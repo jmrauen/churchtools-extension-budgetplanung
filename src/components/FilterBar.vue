@@ -43,7 +43,8 @@ const update = (patch: Partial<LineFilter>) => (filter.value = { ...filter.value
                 <option value="">Alle Status</option>
                 <option value="open">Offen</option>
                 <option value="draft">Entwurf</option>
-                <option value="submitted">Eingereicht</option>
+                <option value="submitted">Eingereicht, nicht entschieden</option>
+                <option value="decided">Entschieden</option>
             </select>
             <select
                 aria-label="Gruppe"

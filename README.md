@@ -74,7 +74,7 @@ als dieselbe Nummer). Als Vergleichswert dient das jüngste vorhandene Budgetjah
 - Übersicht: Gibt es für das Planungsjahr schon Budgets in den ChurchTools-Finanzen, aber noch keine Planung,
   bietet „Budgets übernehmen …“ an, sie als eingereichte Planung (eine Position „Budget aus ChurchTools“) anzulegen.
   Vorhandene Planungen bleiben unverändert.
-- Übersicht aller Kostenstellen mit Filtern (Suche, zu planen, Status, Gruppe, Abweichung über 10 %); ein Klick
+- Übersicht aller Kostenstellen mit Filtern (Suche, zu planen, Status einschließlich entschieden, Gruppe, Abweichung über 10 %); ein Klick
   auf eine Zeile öffnet die Kostenstelle, mit Vorherige/Nächste durch die gefilterte Liste
 - Ansicht „Verantwortliche“: alle Budgetverantwortlichen der zu planenden Kostenstellen, die die Extension öffnen
   dürfen („Budgetplanung“ sehen), mit Planungsstand,
