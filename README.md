@@ -78,7 +78,8 @@ als dieselbe Nummer). Als Vergleichswert dient das jüngste vorhandene Budgetjah
   auf eine Zeile öffnet die Kostenstelle, mit Vorherige/Nächste durch die gefilterte Liste
 - Ansicht „Verantwortliche“: alle Budgetverantwortlichen der zu planenden Kostenstellen, die die Extension öffnen
   dürfen („Budgetplanung“ sehen), mit Planungsstand,
-  Auswahl und E-Mail-Versand über ChurchTools. Jede Person bekommt eine eigene Mail; Platzhalter `{spitzname}`
+  Auswahl und E-Mail-Versand über ChurchTools. Jede Person bekommt eine eigene Mail, die sich vorher
+  einzeln ansehen lässt; Platzhalter `{spitzname}`
   (ohne Spitzname der Vorname), `{vorname}`,
   `{name}`, `{kostenstellen}`, `{entscheidungen}`, `{jahr}` und `{link}` werden pro Person ersetzt. Es gibt Vorlagen für
   den Planungsstart und die Entscheidungen; mit `{entscheidungen}` geht die Mail nur an Personen mit einer

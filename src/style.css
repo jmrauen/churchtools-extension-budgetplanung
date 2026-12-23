@@ -842,6 +842,14 @@
     border-radius: 6px;
     background: var(--bp-bg);
 }
+.bp-mail-preview-nav {
+    display: flex;
+    gap: 6px;
+}
+.bp-mail-preview-nav select {
+    flex: 1;
+    min-width: 0;
+}
 .bp-mail-preview-body {
     white-space: pre-wrap;
 }

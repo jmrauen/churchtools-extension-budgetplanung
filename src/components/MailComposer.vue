@@ -68,7 +68,16 @@ const withoutDecision = computed(() =>
     aboutDecisions.value ? props.recipients.filter(person => person.email && !hasDecision(person)) : [],
 );
 const withoutEmail = computed(() => props.recipients.filter(person => !person.email));
-const previewPerson = computed(() => withEmail.value[0]);
+// Vorschau: jede Mail einzeln ansehen. Gemerkt wird die Person, falls sich die Empfänger ändern.
+const previewId = ref<number>();
+const previewIndex = computed(() =>
+    Math.max(
+        0,
+        withEmail.value.findIndex(person => person.id === previewId.value),
+    ),
+);
+const previewPerson = computed(() => withEmail.value[previewIndex.value]);
+const stepPreview = (offset: number) => (previewId.value = withEmail.value[previewIndex.value + offset]?.id);
 const preview = computed(() => (previewPerson.value ? fillTemplate(body.value, valuesFor(previewPerson.value)) : ''));
 
 const confirming = ref(false);
@@ -149,7 +158,38 @@ async function send() {
                     </label>
                 </div>
                 <div v-if="previewPerson" class="bp-mail-preview">
-                    <span class="bp-muted bp-small">Vorschau für {{ previewPerson.name }}</span>
+                    <div class="bp-mail-preview-nav">
+                        <button
+                            aria-label="Vorherige Mail"
+                            class="bp-btn"
+                            :disabled="previewIndex === 0"
+                            type="button"
+                            @click="stepPreview(-1)"
+                        >
+                            ‹
+                        </button>
+                        <select
+                            aria-label="Vorschau für"
+                            :value="previewPerson.id"
+                            @change="previewId = Number(($event.target as HTMLSelectElement).value)"
+                        >
+                            <option v-for="person in withEmail" :key="person.id" :value="person.id">
+                                {{ person.name }}
+                            </option>
+                        </select>
+                        <button
+                            aria-label="Nächste Mail"
+                            class="bp-btn"
+                            :disabled="previewIndex >= withEmail.length - 1"
+                            type="button"
+                            @click="stepPreview(1)"
+                        >
+                            ›
+                        </button>
+                    </div>
+                    <span class="bp-muted bp-small"
+                        >Mail {{ previewIndex + 1 }} von {{ withEmail.length }} an {{ previewPerson.email }}</span
+                    >
                     <strong>{{ fillTemplate(subject, valuesFor(previewPerson)) }}</strong>
                     <div class="bp-mail-preview-body">{{ preview }}</div>
                 </div>
